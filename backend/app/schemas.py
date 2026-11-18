@@ -1,4 +1,4 @@
-"""Единый формат данных MAGI-System.
+"""Единый формат данных MAGI System.
 
 Каждый эксперт возвращает ExpertResult. Арбитр принимает список таких
 результатов и возвращает ArbiterResult. Эти модели - контракт между частями
@@ -6,8 +6,12 @@
 """
 
 from enum import Enum
+from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+
+from .config import MAX_TEXT_CHARS
+from .params import Params
 
 NORMATIV = "normativ"
 CONSTRUCTOR = "constructor"
@@ -26,6 +30,7 @@ class Status(str, Enum):
     REJECT = "reject"
     NEED_DATA = "need_data"
     UNAVAILABLE = "unavailable"
+    SKIPPED = "skipped"
 
 
 STATUS_LABEL = {
@@ -34,6 +39,7 @@ STATUS_LABEL = {
     Status.REJECT: "Отклонить",
     Status.NEED_DATA: "Нужны данные",
     Status.UNAVAILABLE: "Недоступен",
+    Status.SKIPPED: "Не применимо",
 }
 
 
@@ -47,16 +53,27 @@ class Verdict(str, Enum):
 
 
 class Evidence(BaseModel):
-    """Доказательство вывода эксперта: пункт нормы, расчёт или строка прайса."""
+    """Доказательство вывода: пункт нормы, расчёт, значение из базы или строка прайса."""
 
-    kind: str = Field(description="norm | calculation | price")
-    ref: str = Field(description="Документ и пункт, имя формулы или поставщик")
+    kind: str = Field(description="norm | calculation | data | price")
+    ref: str = Field(description="Документ и пункт, формула, название данных или поставщик")
     detail: str = ""
+    verified: bool | None = None
+    demo: bool = False
+    source_id: str = ""
 
 
 class CheckRequest(BaseModel):
-    text: str = Field(min_length=1, max_length=20000)
-    budget_kzt: float | None = Field(default=None, gt=0)
+    text: str = Field(default="", max_length=MAX_TEXT_CHARS)
+    params: Params | None = None
+    use_ai: bool = True
+
+    @model_validator(mode="after")
+    def _not_empty(self) -> "CheckRequest":
+        has_params = self.params is not None and bool(self.params.given())
+        if not self.text.strip() and not has_params:
+            raise ValueError("Опишите проектное решение или заполните параметры.")
+        return self
 
 
 class ExpertResult(BaseModel):
@@ -65,7 +82,7 @@ class ExpertResult(BaseModel):
     summary: str
     evidence: list[Evidence] = Field(default_factory=list)
     missing_params: list[str] = Field(default_factory=list)
-    stub: bool = False
+    details: dict[str, Any] = Field(default_factory=dict)
 
 
 class ArbiterResult(BaseModel):
@@ -76,8 +93,29 @@ class ArbiterResult(BaseModel):
     questions: list[str] = Field(default_factory=list)
 
 
+class ParamOut(BaseModel):
+    name: str
+    label: str
+    unit: str
+    value: float | int | str
+    source: str = Field(description="form | text | ai")
+
+
+class AIInfo(BaseModel):
+    enabled: bool = False
+    extraction_model: str | None = None
+    filled: list[str] = Field(default_factory=list)
+    narrative: str | None = None
+    narrative_model: str | None = None
+    notes: list[str] = Field(default_factory=list)
+
+
 class CheckResponse(BaseModel):
     experts: list[ExpertResult]
     arbiter: ArbiterResult
-    stub_mode: bool
+    params: list[ParamOut]
+    topics: list[str]
+    ai: AIInfo
+    data_quality: str = Field(description="demo | unverified | verified | none")
+    notices: list[str] = Field(default_factory=list)
     disclaimer: str

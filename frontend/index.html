@@ -3,37 +3,53 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MAGI System</title>
-  <link rel="stylesheet" href="/static/style.css">
+  <title>MAGI System — проверка проектных решений</title>
+  <meta name="description" content="Три ИИ-эксперта (Норматив, Конструктор, Сметчик) проверяют проектное решение, арбитр выносит вердикт по жёстким правилам.">
+  <meta name="color-scheme" content="dark light">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="/static/css/style.css">
+  <script src="/static/js/theme-init.js"></script>
 </head>
 <body>
-  <main class="app">
-    <header class="brand">
-      <span class="brand-name">MAGI System</span>
-      <span class="brand-sub">проверка проектных решений в строительстве</span>
-    </header>
+  <a class="skip" href="#view">К содержимому</a>
 
-    <section class="card">
-      <label for="decision">Опишите проектное решение</label>
-      <textarea id="decision" rows="4" placeholder="Например: Жилой дом, 5 этажей. Лестничный марш шириной 0,9 м. Плита перекрытия, пролёт 6 м."></textarea>
-      <div class="row">
-        <label class="budget" for="budget">Бюджет, ₸ (необязательно)
-          <input id="budget" type="number" min="0" step="1000">
-        </label>
-        <button id="check" type="button" class="primary">Проверить</button>
-      </div>
-      <p id="error" class="error" hidden></p>
-    </section>
+  <header class="top">
+    <a class="brand" href="#/check" aria-label="MAGI System, на главную">
+      <svg class="mark" viewBox="0 0 40 40" aria-hidden="true">
+        <path d="M20 6 L35 32 H5 Z" fill="none" stroke="currentColor" stroke-width="1.5"/>
+        <circle cx="20" cy="6" r="3.6" class="n1"/><circle cx="35" cy="32" r="3.6" class="n2"/><circle cx="5" cy="32" r="3.6" class="n3"/>
+        <circle cx="20" cy="23" r="2" fill="currentColor"/>
+      </svg>
+      <span class="brand-text"><b>MAGI System</b><small>проверка проектных решений</small></span>
+    </a>
+    <button class="menu-btn" id="menu-btn" type="button" aria-expanded="false" aria-controls="nav">Меню</button>
+    <nav id="nav" class="nav" aria-label="Разделы">
+      <a href="#/check" data-route="check">Проверка</a>
+      <a href="#/ask" data-route="ask">Спросить норматив</a>
+      <a href="#/kb" data-route="kb">Базы знаний</a>
+      <a href="#/how" data-route="how">Как это работает</a>
+      <a href="#/quality" data-route="quality">Качество</a>
+      <a href="#/ai" data-route="ai">ИИ-модели</a>
+      <a href="#/history" data-route="history">История</a>
+      <a href="#/about" data-route="about">О проекте</a>
+    </nav>
+    <button class="theme-btn" id="theme-btn" type="button" aria-label="Сменить тему">Тема</button>
+  </header>
 
-    <section id="result" hidden>
-      <h2>Результат проверки</h2>
-      <div id="experts" class="experts"></div>
-      <div id="arbiter" class="arbiter"></div>
-      <p id="stub-note" class="note" hidden>Эксперты работают в режиме заглушки: это каркас системы, а не результат проверки.</p>
-    </section>
+  <div id="demo-banner" class="banner" role="note" hidden></div>
 
-    <p id="disclaimer" class="disclaimer">Предварительная проверка. Не заменяет экспертизу и ответственность проектировщика.</p>
-  </main>
-  <script src="/static/app.js"></script>
+  <main id="view" tabindex="-1"></main>
+
+  <footer class="titleblock">
+    <div class="tb-cell tb-wide"><span class="tb-k">Назначение</span><span id="tb-disclaimer">Предварительная проверка. Не заменяет экспертизу и ответственность проектировщика.</span></div>
+    <div class="tb-cell"><span class="tb-k">Проект</span>MAGI System</div>
+    <div class="tb-cell"><span class="tb-k">Команда</span><span id="tb-team">Lazarus Group</span></div>
+    <div class="tb-cell"><span class="tb-k">Версия</span><span id="tb-version">—</span></div>
+  </footer>
+
+  <script type="module" src="/static/js/app.js"></script>
 </body>
 </html>

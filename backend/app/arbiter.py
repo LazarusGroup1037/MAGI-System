@@ -1,4 +1,4 @@
-"""Арбитр MAGI-System.
+"""Арбитр MAGI System.
 
 Вердикт выводится правилами кода, а не нейросетью и не большинством голосов.
 Безопасность не решается голосованием: эксперты по безопасности (Норматив и
@@ -6,13 +6,16 @@
 
 Порядок правил (первое сработавшее побеждает):
 1. Любой эксперт по безопасности ответил «отклонить» -> ОТКЛОНИТЬ.
-2. Эксперта по безопасности нет или он недоступен -> НЕТ ВЫВОДА
-   (система никогда не выдаёт «принять» без обоих экспертов по безопасности).
+2. Эксперта по безопасности нет или он недоступен -> ВЕРДИКТ НЕ ВЫДАН.
+   Система не выдаёт «принять», пока оба эксперта по безопасности не ответили
+   (ответ «не применимо» считается ответом).
 3. Любой эксперт по безопасности ответил «доработать» -> ДОРАБОТАТЬ.
 4. Любой эксперт по безопасности просит данные -> НУЖНЫ ДАННЫЕ.
-5. Сметчик не принял или недоступен -> ПРИНЯТЬ С ЗАМЕЧАНИЕМ (смета не
-   влияет на безопасность).
-6. Иначе -> ПРИНЯТЬ.
+5. Ни один эксперт по безопасности ничего не проверил (все «не применимо»)
+   -> НУЖНЫ ДАННЫЕ: принимать нечего.
+6. Сметчик не принял, не применим или недоступен, а безопасность в порядке
+   -> ПРИНЯТЬ С ЗАМЕЧАНИЕМ только если у сметчика есть проблема (не «не применимо»).
+7. Иначе -> ПРИНЯТЬ.
 
 «Согласие экспертов» («2 из 3») считается отдельно и только показывает,
 насколько мнения совпали. На вердикт оно не влияет.
@@ -35,6 +38,10 @@ from .schemas import (
 SAFETY_EXPERTS = (NORMATIV, CONSTRUCTOR)
 COST_EXPERTS = (SMETCHIK,)
 
+GENERIC_QUESTION = (
+    "Опишите проверяемый элемент и его размеры: лестница, эвакуационный выход или плита перекрытия."
+)
+
 
 def _label(expert: str) -> str:
     return EXPERT_LABEL.get(expert, expert)
@@ -42,9 +49,9 @@ def _label(expert: str) -> str:
 
 def _agreement(results: list[ExpertResult]) -> tuple[str, list[str]]:
     """Возвращает текст согласия и список экспертов с особым мнением."""
-    available = [r for r in results if r.status != Status.UNAVAILABLE]
+    available = [r for r in results if r.status not in (Status.UNAVAILABLE, Status.SKIPPED)]
     if not available:
-        return "нет ответов экспертов", []
+        return "нет ответов по существу", []
 
     counts = Counter(r.status for r in available)
     top_status, top_count = counts.most_common(1)[0]
@@ -53,17 +60,25 @@ def _agreement(results: list[ExpertResult]) -> tuple[str, list[str]]:
         return "согласия нет, мнения расходятся", []
 
     dissent = [_label(r.expert) for r in available if r.status != top_status]
-    text = f"{top_count} из {len(results)}: {STATUS_LABEL[top_status].lower()}"
+    text = f"{top_count} из {len(available)}: {STATUS_LABEL[top_status].lower()}"
     return text, dissent
 
 
 def _questions(results: list[ExpertResult]) -> list[str]:
-    questions: list[str] = []
+    """Недостающие параметры от всех экспертов, без повторов, с указанием, кому нужны."""
+    order: list[str] = []
+    who: dict[str, list[str]] = {}
     for r in results:
-        if r.status == Status.NEED_DATA:
-            for param in r.missing_params:
-                questions.append(f"{_label(r.expert)}: укажите {param}")
-    return list(dict.fromkeys(questions))
+        if r.status in (Status.UNAVAILABLE, Status.SKIPPED):
+            continue
+        for param in r.missing_params:
+            if param not in who:
+                who[param] = []
+                order.append(param)
+            label = _label(r.expert)
+            if label not in who[param]:
+                who[param].append(label)
+    return [f"Укажите {param} (нужно: {', '.join(who[param])})" for param in order]
 
 
 def _lines(results: list[ExpertResult]) -> list[str]:
@@ -80,12 +95,15 @@ def decide(results: list[ExpertResult]) -> ArbiterResult:
     questions = _questions(results)
 
     def result(verdict: Verdict, reasons: list[str]) -> ArbiterResult:
+        qs = list(questions)
+        if verdict == Verdict.NEED_DATA and not qs:
+            qs = [GENERIC_QUESTION]
         return ArbiterResult(
             verdict=verdict,
             reasons=reasons,
             agreement=agreement,
             dissent=dissent,
-            questions=questions,
+            questions=qs,
         )
 
     rejected = [r for r in safety if r.status == Status.REJECT]
@@ -98,7 +116,7 @@ def decide(results: list[ExpertResult]) -> ArbiterResult:
     if missing_safety or unavailable:
         names = [_label(n) for n in missing_safety] + [_label(r.expert) for r in unavailable]
         reasons = [f"Нет ответа эксперта по безопасности: {', '.join(names)}."]
-        reasons.append("Без обоих экспертов по безопасности вердикт не выдаётся.")
+        reasons.append("Пока оба эксперта по безопасности не ответили, вердикт не выдаётся.")
         return result(Verdict.INCONCLUSIVE, reasons)
 
     revise = [r for r in safety if r.status == Status.REVISE]
@@ -111,10 +129,21 @@ def decide(results: list[ExpertResult]) -> ArbiterResult:
         reasons.append("Для проверки не хватает данных.")
         return result(Verdict.NEED_DATA, reasons)
 
-    cost_problems = [r for r in cost if r.status != Status.ACCEPT]
+    accepted = [r for r in safety if r.status == Status.ACCEPT]
+    if not accepted:
+        return result(
+            Verdict.NEED_DATA,
+            ["Нечего проверять: к описанию не применимы нормы и расчёты, которые есть в базе."],
+        )
+
+    skipped = [_label(r.expert) for r in safety if r.status == Status.SKIPPED]
+    cost_problems = [r for r in cost if r.status not in (Status.ACCEPT, Status.SKIPPED)]
     if cost_problems:
         reasons = _lines(cost_problems)
         reasons.append("Нормы и расчёт в порядке, замечание касается только сметы.")
         return result(Verdict.ACCEPT_WITH_NOTES, reasons)
 
-    return result(Verdict.ACCEPT, ["Эксперты по безопасности и сметчик приняли решение."])
+    reasons = _lines(accepted)
+    if skipped:
+        reasons.append(f"Не применимо к описанию: {', '.join(skipped)}.")
+    return result(Verdict.ACCEPT, reasons)

@@ -1,0 +1,23 @@
+# Render Blueprint: один сервис с сайтом и API. Подробнее в DEPLOY.md.
+services:
+  - type: web
+    name: magi-system
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: MAGI_TEAM_NAME
+        value: Lazarus Group
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: MAGI_MODEL_OPENAI
+        sync: false
+      - key: MAGI_MODEL_GEMINI
+        sync: false
+      - key: MAGI_LLM_DAILY_CAP
+        value: "300"

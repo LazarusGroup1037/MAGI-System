@@ -1,0 +1,150 @@
+import pytest
+
+from backend.app import llm
+from backend.app.llm import LLMError, LLMService, LLMUnavailable, numbers_grounded, parse_chain, parse_json_object
+
+KEYS = {"ANTHROPIC_API_KEY": "k1", "OPENAI_API_KEY": "k2", "MAGI_MODEL_OPENAI": "gpt-test"}
+
+
+class Fake:
+    """Подменяет сеть: по хосту возвращает ответ или бросает ошибку."""
+
+    def __init__(self, **by_host):
+        self.by_host = by_host
+        self.calls = []
+
+    def __call__(self, url, headers, body, timeout):
+        self.calls.append(url)
+        for host, reply in self.by_host.items():
+            if host in url:
+                if isinstance(reply, Exception):
+                    raise reply
+                return reply
+        raise AssertionError(url)
+
+
+ANTHROPIC_OK = {"content": [{"type": "text", "text": "ответ A"}]}
+OPENAI_OK = {"choices": [{"message": {"content": "ответ O"}}]}
+GEMINI_OK = {"candidates": [{"content": {"parts": [{"text": "ответ G"}]}}]}
+
+
+def service(env, fake, now=None):
+    clock = (lambda: now[0]) if now else (lambda: 0.0)
+    return LLMService(env=env, http_post=fake, clock=clock, sleep=lambda s: None)
+
+
+def test_no_keys_means_unavailable_and_no_network():
+    fake = Fake()
+    svc = service({}, fake)
+    assert not svc.available("extract")
+    with pytest.raises(LLMUnavailable):
+        svc.complete("extract", "s", "p")
+    assert fake.calls == []
+
+
+def test_each_provider_request_and_response_shape():
+    for env, ok, host in [
+        ({"ANTHROPIC_API_KEY": "k"}, ANTHROPIC_OK, "anthropic"),
+        ({"OPENAI_API_KEY": "k", "MAGI_MODEL_OPENAI": "m1"}, OPENAI_OK, "openai"),
+        ({"GEMINI_API_KEY": "k", "MAGI_MODEL_GEMINI": "gemini-x"}, GEMINI_OK, "googleapis"),
+    ]:
+        fake = Fake(**{host: ok})
+        assert service(env, fake).complete("ask", "s", "p").text.startswith("ответ")
+        assert host in fake.calls[0]
+
+
+def test_falls_back_to_next_provider_when_first_fails():
+    fake = Fake(anthropic=LLMError("HTTP 500", retryable=True), openai=OPENAI_OK)
+    res = service(KEYS, fake).complete("ask", "s", "p")
+    assert res.text == "ответ O" and res.model.provider == "openai"
+    assert any("anthropic" in a for a in res.attempts)
+
+
+def test_non_retryable_error_is_not_repeated():
+    fake = Fake(anthropic=LLMError("HTTP 401"), openai=OPENAI_OK)
+    service(KEYS, fake).complete("ask", "s", "p")
+    assert sum("anthropic" in c for c in fake.calls) == 1
+
+
+def test_all_fail_raises_unavailable_with_reasons():
+    fake = Fake(anthropic=LLMError("HTTP 500", True), openai=LLMError("HTTP 500", True))
+    with pytest.raises(LLMUnavailable) as exc:
+        service(KEYS, fake).complete("ask", "s", "p")
+    assert "anthropic" in str(exc.value) and "openai" in str(exc.value)
+
+
+def test_circuit_breaker_opens_then_closes_after_window():
+    now = [0.0]
+    fake = Fake(anthropic=LLMError("HTTP 500", True))
+    svc = service({"ANTHROPIC_API_KEY": "k"}, fake, now)
+    for _ in range(2):  # 2 вызова по 2 попытки: порог в 3 ошибки пройден
+        with pytest.raises(LLMUnavailable):
+            svc.complete("ask", "s", "p")
+    before = len(fake.calls)
+    with pytest.raises(LLMUnavailable) as exc:
+        svc.complete("ask", "s", "p")
+    assert len(fake.calls) == before and "временно отключён" in str(exc.value)
+    now[0] = 120.0
+    fake.by_host["anthropic"] = ANTHROPIC_OK
+    assert svc.complete("ask", "s", "p").text == "ответ A"
+
+
+def test_daily_cap_stops_calls():
+    fake = Fake(anthropic=ANTHROPIC_OK)
+    svc = service({"ANTHROPIC_API_KEY": "k", "MAGI_LLM_DAILY_CAP": "2"}, fake)
+    svc.complete("ask", "s", "p")
+    svc.complete("ask", "s", "p")
+    with pytest.raises(LLMUnavailable):
+        svc.complete("ask", "s", "p")
+    assert len(fake.calls) == 2
+
+
+def test_malformed_and_empty_responses_become_errors():
+    for bad in ({"oops": 1}, {"content": []}):
+        svc = service({"ANTHROPIC_API_KEY": "k"}, Fake(anthropic=bad))
+        with pytest.raises(LLMUnavailable):
+            svc.complete("ask", "s", "p")
+
+
+def test_bad_model_name_is_rejected_before_any_request():
+    fake = Fake()
+    svc = service({"OPENAI_API_KEY": "k", "MAGI_MODEL_OPENAI": "x/../../evil?"}, fake)
+    with pytest.raises(LLMUnavailable):
+        svc.complete("ask", "s", "p")
+    assert fake.calls == []
+
+
+def test_chain_env_override_and_parse():
+    assert [str(r) for r in parse_chain("openai:a, gemini:b, junk:c, anthropic:")] == ["openai:a", "gemini:b"]
+    svc = service({"MAGI_CHAIN_ASK": "openai:m", "OPENAI_API_KEY": "k"}, Fake())
+    assert [str(r) for r in svc.chain("ask")] == ["openai:m"]
+
+
+def test_status_never_leaks_keys():
+    text = str(service(KEYS, Fake()).status())
+    assert "k1" not in text and "k2" not in text
+
+
+def test_parse_json_object_tolerates_wrapping_and_rejects_garbage():
+    assert parse_json_object('вот:\n```json\n{"floors": 5}\n```') == {"floors": 5}
+    for bad in ("нет json", "[1,2]", "{сломано}"):
+        with pytest.raises(ValueError):
+            parse_json_object(bad)
+
+
+def test_numbers_grounded():
+    src = '{"deflection_mm": 46.875, "limit": 30, "budget": "5 000 000"}'
+    assert numbers_grounded("Прогиб 46,9 мм при пределе 30 мм.", src)
+    assert numbers_grounded("Бюджет 5 000 000 тенге, плит 2.", src)
+    assert not numbers_grounded("Прогиб 12 мм.", src)
+    assert not numbers_grounded("Прогиб 46,9 мм, запас 77 %.", src)
+
+
+def test_explain_rejects_invented_numbers_and_strips_markdown():
+    facts = {"deflection_mm": 46.875}
+    ok = Fake(anthropic={"content": [{"type": "text", "text": "**Прогиб** 46,9 мм."}]})
+    text, _ = llm.explain(service({"ANTHROPIC_API_KEY": "k"}, ok), facts)
+    assert text == "Прогиб 46,9 мм."
+    bad = Fake(anthropic={"content": [{"type": "text", "text": "Прогиб 99 мм."}]})
+    with pytest.raises(ValueError):
+        llm.explain(service({"ANTHROPIC_API_KEY": "k"}, bad), facts)
