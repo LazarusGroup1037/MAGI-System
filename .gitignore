@@ -221,3 +221,11 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# MAGI-System
+.env
+.venv/
+node_modules/
+.pytest_cache/
+*.log
+.DS_Store

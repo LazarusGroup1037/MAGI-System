@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MAGI System</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <main class="app">
+    <header class="brand">
+      <span class="brand-name">MAGI System</span>
+      <span class="brand-sub">проверка проектных решений в строительстве</span>
+    </header>
+
+    <section class="card">
+      <label for="decision">Опишите проектное решение</label>
+      <textarea id="decision" rows="4" placeholder="Например: Жилой дом, 5 этажей. Лестничный марш шириной 0,9 м. Плита перекрытия, пролёт 6 м."></textarea>
+      <div class="row">
+        <label class="budget" for="budget">Бюджет, ₸ (необязательно)
+          <input id="budget" type="number" min="0" step="1000">
+        </label>
+        <button id="check" type="button" class="primary">Проверить</button>
+      </div>
+      <p id="error" class="error" hidden></p>
+    </section>
+
+    <section id="result" hidden>
+      <h2>Результат проверки</h2>
+      <div id="experts" class="experts"></div>
+      <div id="arbiter" class="arbiter"></div>
+      <p id="stub-note" class="note" hidden>Эксперты работают в режиме заглушки: это каркас системы, а не результат проверки.</p>
+    </section>
+
+    <p id="disclaimer" class="disclaimer">Предварительная проверка. Не заменяет экспертизу и ответственность проектировщика.</p>
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>
