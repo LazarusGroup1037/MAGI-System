@@ -16,7 +16,7 @@ export async function render(root, state) {
           h("dt", {}, "Команда"), h("dd", {}, m.team || "Lazarus Group"),
           h("dt", {}, "Стек"), h("dd", {}, "Python, Starlette, pydantic, HTML/CSS/JS без сборки"),
           h("dt", {}, "ИИ"), h("dd", {}, m.ai_enabled ? "включён" : "выключен (нет ключей)"),
-          h("dt", {}, "Данные"), h("dd", {}, m.demo_data ? "демонстрационные" : "сверенные"),
+          h("dt", {}, "Данные"), h("dd", {}, m.demo_data ? "демонстрационные" : m.unverified_data ? "из открытых источников, не сверены" : "сверенные"),
           h("dt", {}, "API"), h("dd", {}, h("a", { href: "/api/meta" }, "/api/meta"), ", ", h("a", { href: "/api/health" }, "/api/health"))))),
     h("section", { class: "sheet prose", style: "margin-top:18px" }, h("span", { class: "tag" }, "Принципы"),
       h("ol", { class: "rules" },

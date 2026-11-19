@@ -174,9 +174,17 @@ class KnowledgeBase:
                 problems.append(f"бетон {name}: нужен положительный E_mpa")
             if not row.get("source"):
                 problems.append(f"бетон {name}: не указан источник")
-        for key in ("density_kn_m3", "stiffness_factor", "deflection_limit_ratio", "warn_ratio", "reject_ratio"):
+        for key in ("density_kn_m3", "stiffness_factor", "deflection_limit_table", "warn_ratio", "reject_ratio"):
             if key not in self.materials["constants"]:
                 problems.append(f"константа «{key}» отсутствует в data/constructor")
+        table = self.materials["constants"].get("deflection_limit_table") or {}
+        pts = table.get("points")
+        if table and not (
+            isinstance(pts, list) and len(pts) >= 2 and all(isinstance(x, list) and len(x) == 2 for x in pts)
+            and all(pts[i][0] < pts[i + 1][0] for i in range(len(pts) - 1))
+            and isinstance(table.get("max_span_m"), (int, float))
+        ):
+            problems.append("константа «deflection_limit_table»: нужны points [[пролёт, N], ...] по возрастанию и max_span_m")
         for item in self.prices:
             for key in ("id", "supplier", "material", "unit", "price_kzt", "date"):
                 if item.get(key) in (None, ""):

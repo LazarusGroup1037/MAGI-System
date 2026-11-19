@@ -12,17 +12,25 @@ def case(text="", **params):
 # ---------------------------------------------------------------- Норматив
 
 
-def test_normativ_revise_cites_clause_and_flags_demo():
+def test_normativ_revise_cites_clause_and_is_not_demo():
     r = normativ.check(case("5-этажный жилой дом. Лестничный марш шириной 0,9 м."))
     assert r.status == Status.REVISE
-    assert "п. 1.1" in r.summary
+    assert "п. 8.2, табл. 8.1" in r.summary
     ev = r.evidence[0]
-    assert ev.kind == "norm" and ev.demo is True and ev.verified is False and ev.source_id == "DEMO-N-001"
+    assert ev.kind == "norm" and ev.demo is False and ev.verified is False and ev.source_id == "SNIP31-8.2-t81"
 
 
-def test_normativ_reject_threshold():
-    assert normativ.check(case("5-этажный жилой дом. Лестничный марш шириной 0,7 м.")).status == Status.REJECT
-    assert normativ.check(case("5-этажный жилой дом. Лестничный марш шириной 0,8 м.")).status == Status.REVISE
+def test_normativ_threshold_is_inclusive_and_has_no_invented_reject_level():
+    stair = lambda w: normativ.check(case(f"5-этажный жилой дом. Ширина лестничного марша {w} м.")).status  # noqa: E731
+    assert stair("1,05") == Status.ACCEPT
+    assert stair("1,0") == Status.REVISE
+    assert stair("0,5") == Status.REVISE  # порога «отклонить» в нормах нет, выдумывать его нельзя
+
+
+def test_normativ_exit_width_rule():
+    r = normativ.check(case("Эвакуационный выход шириной 0,7 м."))
+    assert r.status == Status.REVISE and "п. 4.2.19" in r.summary
+    assert normativ.check(case("Эвакуационный выход шириной 0,8 м.")).status == Status.ACCEPT
 
 
 def test_normativ_asks_for_conditions_it_needs():
@@ -32,16 +40,15 @@ def test_normativ_asks_for_conditions_it_needs():
     assert any("тип здания" in m for m in r.missing_params)
 
 
-def test_normativ_optional_rules_are_listed_as_unchecked_not_blocking():
-    r = normativ.check(case("5-этажный жилой дом. Ширина лестничного марша 1,2 м."))
-    assert r.status == Status.ACCEPT
-    assert {u["id"] for u in r.details["unchecked"]} == {"DEMO-N-002", "DEMO-N-003"}
-
-
 def test_normativ_not_applicable_is_skipped():
-    r = normativ.check(case("Жилой дом, 2 этажа. Лестничный марш шириной 0,9 м."))
+    r = normativ.check(case("Жилой дом, 1 этаж. Лестничный марш шириной 0,9 м."))
     assert r.status == Status.SKIPPED
-    assert r.details["not_applicable"][0]["id"] == "DEMO-N-001"
+    assert r.details["not_applicable"][0]["id"] == "SNIP31-8.2-t81"
+
+
+def test_normativ_slab_has_no_numeric_rule_and_says_so():
+    r = normativ.check(case("Плита перекрытия толщиной 200 мм, пролёт 4 м."))
+    assert r.status == Status.SKIPPED and r.evidence == []
 
 
 def test_normativ_unknown_topic_asks_what_to_check():
@@ -51,6 +58,15 @@ def test_normativ_unknown_topic_asks_what_to_check():
 
 
 # ---------------------------------------------------------------- Конструктор
+
+
+def hand_limit_n(span):
+    """N в L/N по таблице 19 СНиП 2.01.07-85: (1; 120), (3; 150), (6; 200), между точками линейно."""
+    if span <= 1:
+        return 120
+    if span <= 3:
+        return 120 + 30 * (span - 1) / 2
+    return 150 + 50 * (span - 3) / 3
 
 
 def hand_deflection(span, h_mm, load, e_mpa=30000, rho=25, k=0.5):
@@ -66,14 +82,15 @@ def hand_deflection(span, h_mm, load, e_mpa=30000, rho=25, k=0.5):
         (4, 200, 3, Status.ACCEPT),
         (6, 160, 4, Status.REVISE),
         (6, 120, 3, Status.REVISE),
-        (8, 120, 5, Status.REJECT),
+        (6, 80, 3, Status.REJECT),
+        (2, 100, 3, Status.ACCEPT),
     ],
 )
 def test_constructor_matches_hand_calculation(span, h, load, status):
     r = constructor.check(case(f"Плита перекрытия толщиной {h} мм, пролёт {span} м, бетон B25, нагрузка {load} кН/м2."))
     expected = hand_deflection(span, h, load)
     assert r.details["result"]["deflection_mm"] == pytest.approx(expected, rel=1e-3)
-    assert r.details["result"]["limit_mm"] == pytest.approx(span * 1000 / 200)
+    assert r.details["result"]["limit_mm"] == pytest.approx(span * 1000 / hand_limit_n(span), rel=1e-3)
     assert r.status == status
 
 
@@ -81,6 +98,18 @@ def test_constructor_known_values():
     r = constructor.check(case(slab_span_m=6, slab_thickness_mm=120, concrete_class="B25", load_kn_m2=3))
     assert r.details["result"]["deflection_mm"] == pytest.approx(46.875, abs=0.01)
     assert r.details["result"]["ratio"] == pytest.approx(1.5625, abs=0.001)
+
+
+def test_constructor_limit_depends_on_span_by_interpolation():
+    r = constructor.check(case(slab_span_m=4, slab_thickness_mm=200, concrete_class="B25", load_kn_m2=3))
+    assert r.details["result"]["limit_mm"] == pytest.approx(4000 / (150 + 50 / 3), rel=1e-3)
+    assert r.details["result"]["deflection_mm"] == pytest.approx(2.667, abs=0.01)
+
+
+def test_constructor_refuses_spans_beyond_the_table():
+    r = constructor.check(case(slab_span_m=7, slab_thickness_mm=200, concrete_class="B25", load_kn_m2=3))
+    assert r.status == Status.NEED_DATA and "result" not in r.details
+    assert any("не более 6" in m for m in r.missing_params)
 
 
 def test_constructor_recommendation_actually_fixes_the_deflection():
@@ -123,37 +152,40 @@ def test_constructor_skips_without_slab_and_lists_what_it_did_not_check():
 def test_constructor_evidence_marks_assumptions_as_unverified():
     r = constructor.check(case(slab_span_m=4, slab_thickness_mm=200, concrete_class="B25", load_kn_m2=3))
     data = [e for e in r.evidence if e.kind == "data"]
-    assert data and all(e.verified is False and e.demo for e in data)
+    assert data and all(e.verified is False and not e.demo for e in data)
 
 
 # ---------------------------------------------------------------- Сметчик
 
 SLAB = dict(slab_thickness_mm=200, concrete_class="B25", slab_area_m2=100)
+# 100 м² × 0,2 м = 20 м³ бетона × 31 000 = 620 000; арматура 20 м³ × 100 кг = 2 000 кг × 318 = 636 000
+TOTAL = 1_256_000
 
 
-def test_smetchik_totals_by_hand():
+def test_smetchik_total_by_hand_and_prices_have_supplier_and_date():
     r = smetchik.check(case(**SLAB, budget_kzt=2_000_000))
-    totals = {o["supplier"]: o["total"] for o in r.details["offers"]}
-    assert totals == {"ДЕМО-Поставщик А": 2_000_000, "ДЕМО-Поставщик Б": 2_130_000, "ДЕМО-Поставщик В": 1_928_000}
-    assert r.details["cheapest"] == "ДЕМО-Поставщик В"
+    offer = r.details["offers"][0]
+    assert offer["total"] == TOTAL
+    assert [l["sum"] for l in offer["lines"]] == [620_000, 636_000]
+    assert all(l["supplier"] and l["date"] for l in offer["lines"])
     assert r.status == Status.ACCEPT
+    assert all(e.demo is False and e.verified is False for e in r.evidence)
 
 
 def test_smetchik_over_budget_is_revise_with_excess():
-    r = smetchik.check(case(**SLAB, budget_kzt=1_900_000))
-    assert r.status == Status.REVISE
-    assert "28 000" in r.summary
+    r = smetchik.check(case(**SLAB, budget_kzt=1_200_000))
+    assert r.status == Status.REVISE and "56 000" in r.summary
 
 
-def test_smetchik_without_budget_still_reports_cost():
+def test_smetchik_says_what_is_not_included():
     r = smetchik.check(case(**SLAB))
     assert r.status == Status.ACCEPT and "Бюджет не указан" in r.summary
+    assert any("Опалубка" in line for line in r.details["not_checked"])
 
 
-def test_smetchik_supplier_without_all_items_is_excluded():
+def test_smetchik_class_without_price_is_need_data_not_a_guess():
     r = smetchik.check(case(slab_thickness_mm=200, concrete_class="C25/30", slab_area_m2=100))
-    assert [o["supplier"] for o in r.details["offers"]] == ["ДЕМО-Поставщик А", "ДЕМО-Поставщик Б"]
-    assert r.details["incomplete"][0]["supplier"] == "ДЕМО-Поставщик В"
+    assert r.status == Status.NEED_DATA and "Бетон C25/30" in r.summary
 
 
 def test_smetchik_needs_area_and_skips_without_slab():

@@ -110,6 +110,10 @@ async def meta(request: Request) -> Response:
             "team": config.TEAM_NAME,
             "ai_enabled": service.status()["enabled"],
             "demo_data": any(d.get("demo") for d in stats["datasets"]),
+            "unverified_data": not (
+                stats["norms"]["total"] and stats["norms"]["verified"] == stats["norms"]["total"]
+                and stats["materials"]["verified"] == stats["materials"]["concrete_classes"] + stats["materials"]["constants"]
+            ),
             "topics": TOPIC_LABEL,
         }
     )

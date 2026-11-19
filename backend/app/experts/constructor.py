@@ -70,6 +70,16 @@ def _const(kb: KnowledgeBase, name: str) -> dict[str, Any]:
     return kb.constant(name)
 
 
+def limit_ratio(span_m: float, points: list[list[float]]) -> float:
+    """N в пределе прогиба L/N по таблице норм: линейная интерполяция, ниже первой точки берётся первая."""
+    if span_m <= points[0][0]:
+        return float(points[0][1])
+    for (x0, n0), (x1, n1) in zip(points, points[1:]):
+        if span_m <= x1:
+            return float(n0 + (n1 - n0) * (span_m - x0) / (x1 - x0))
+    return float(points[-1][1])
+
+
 def check(case: Case) -> ExpertResult:
     kb = get_kb()
     p = case.params
@@ -105,7 +115,19 @@ def check(case: Case) -> ExpertResult:
     span, h_mm, load = p.slab_span_m, p.slab_thickness_mm, p.load_kn_m2
     rho = float(_const(kb, "density_kn_m3")["value"])
     k = float(_const(kb, "stiffness_factor")["value"])
-    n_limit = float(_const(kb, "deflection_limit_ratio")["value"])
+    table = _const(kb, "deflection_limit_table")
+    if span > float(table["max_span_m"]):
+        return ExpertResult(
+            expert=CONSTRUCTOR,
+            status=Status.NEED_DATA,
+            summary=(
+                f"Пролёт {num(span)} м больше {num(float(table['max_span_m']))} м: для таких пролётов "
+                "в базе нет надёжного значения предельного прогиба, расчёт не запущен."
+            ),
+            missing_params=[f"пролёт плиты не более {num(float(table['max_span_m']))} м (для больших пролётов в базе нет предельного прогиба)"],
+            details={"not_checked": NOT_CHECKED},
+        )
+    n_limit = limit_ratio(span, table["points"])
     warn = float(_const(kb, "warn_ratio")["value"])
     reject_at = float(_const(kb, "reject_ratio")["value"])
     e_mpa = float(concrete["E_mpa"])
@@ -122,7 +144,7 @@ def check(case: Case) -> ExpertResult:
         {"label": "Момент инерции сечения 1 м × h", "formula": "I = b·h³ / 12", "value": float(f"{calc['inertia']:.6g}"), "unit": "м⁴"},
         {"label": "Эффективная жёсткость", "formula": "EI = k · E · I", "value": round(calc["ei"], 1), "unit": "кН·м²"},
         {"label": "Прогиб", "formula": "f = 5·q·L⁴ / (384·EI)", "value": round(calc["f_mm"], 2), "unit": "мм"},
-        {"label": "Предельный прогиб", "formula": f"L / {num(n_limit, 0)}", "value": round(limit_mm, 2), "unit": "мм"},
+        {"label": "Предельный прогиб", "formula": f"L / {num(n_limit, 1)}", "value": round(limit_mm, 2), "unit": "мм"},
         {"label": "Использование предела", "formula": "f / f_lim", "value": round(ratio * 100, 1), "unit": "%"},
     ]
 
@@ -162,7 +184,7 @@ def check(case: Case) -> ExpertResult:
             ref="f = 5·q·L⁴ / (384·EI)",
             detail=(
                 f"q = {num(calc['q'], 2)} кН/м, L = {num(span)} м, EI = {num(calc['ei'], 0)} кН·м² → "
-                f"f = {num(calc['f_mm'], 2)} мм; предел L/{num(n_limit, 0)} = {num(limit_mm, 2)} мм"
+                f"f = {num(calc['f_mm'], 2)} мм; предел L/{num(n_limit, 1)} = {num(limit_mm, 2)} мм"
             ),
             verified=None,
             demo=False,
@@ -171,7 +193,7 @@ def check(case: Case) -> ExpertResult:
         data_evidence(f"Модуль упругости бетона {p.concrete_class}", f"E = {num(e_mpa, 0)} МПа", concrete, f"concrete:{p.concrete_class}"),
         data_evidence("Объёмный вес железобетона", f"γ = {num(rho)} кН/м³", _const(kb, "density_kn_m3"), "const:density_kn_m3"),
         data_evidence("Коэффициент эффективной жёсткости", f"k = {num(k)}", _const(kb, "stiffness_factor"), "const:stiffness_factor"),
-        data_evidence("Предельный прогиб", f"L/{num(n_limit, 0)}", _const(kb, "deflection_limit_ratio"), "const:deflection_limit_ratio"),
+        data_evidence("Предельный прогиб", f"L/{num(n_limit, 1)} при пролёте {num(span)} м", table, "const:deflection_limit_table"),
     ]
 
     details = {

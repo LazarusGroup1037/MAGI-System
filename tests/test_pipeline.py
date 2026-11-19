@@ -20,7 +20,7 @@ def test_mockup_scenario_end_to_end():
     assert r.arbiter.verdict == Verdict.REVISE
     status = {e.expert: e.status for e in r.experts}
     assert status[NORMATIV] == Status.REVISE and status[CONSTRUCTOR] == Status.NEED_DATA
-    assert r.data_quality == "demo" and r.disclaimer
+    assert r.data_quality == "unverified" and r.disclaimer
     assert any("Укажите" in q and "толщину" in q for q in r.arbiter.questions)
 
 

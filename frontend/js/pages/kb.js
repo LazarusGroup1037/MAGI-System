@@ -3,6 +3,7 @@ import { h, num, money } from "../dom.js";
 
 export const title = "Базы знаний";
 
+const srcLink = (url, note) => (url ? h("a", { href: url, target: "_blank", rel: "noopener noreferrer", title: note || "" }, "страница") : null);
 const flags = (x) => [x.demo ? h("span", { class: "flag demo" }, "демо") : null, x.verified ? h("span", { class: "flag ok" }, "сверено") : h("span", { class: "flag" }, "не сверено")];
 
 export async function render(root) {
@@ -33,15 +34,15 @@ function normsView(data, stats) {
   const s = stats.norms;
   return h("section", { class: "sheet" }, h("span", { class: "tag" }, "База Норматива"),
     h("p", {}, `Пунктов: ${s.total}, из них проверяемых кодом: ${s.with_rule}, сверено вручную: ${s.verified}, демо: ${s.demo}.`),
-    h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["Пункт", "Название", "Требование", "Статус"].map((t) => h("th", {}, t)))),
+    h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["Пункт", "Название", "Требование", "Статус", "Источник"].map((t) => h("th", {}, t)))),
       h("tbody", {}, data.norms.map((n) => h("tr", {}, h("td", {}, `${n.doc}, п. ${n.clause}`, h("div", { class: "muted small" }, n.id)),
-        h("td", {}, n.title), h("td", {}, n.rule ? `${n.rule.op} ${num(n.rule.value)} ${n.rule.unit}` : "только текст"), h("td", {}, flags(n))))))));
+        h("td", {}, n.title), h("td", {}, n.rule ? `${n.rule.op} ${num(n.rule.value)} ${n.rule.unit}` : "только текст"), h("td", {}, flags(n)), h("td", {}, srcLink(n.url, n.note))))))));
 }
 
 function matsView(m, stats) {
   const classes = Object.entries(m.concrete);
   return h("section", { class: "sheet" }, h("span", { class: "tag" }, "База Конструктора"),
-    h("p", {}, `Классов бетона: ${classes.length}, констант расчёта: ${Object.keys(m.constants || {}).length}. Все значения помечены как не сверенные: перед защитой их нужно проверить по нормам.`),
+    h("p", {}, `Классов бетона: ${classes.length}, констант расчёта: ${Object.keys(m.constants || {}).length}. Значения не сверены человеком: перед защитой их нужно проверить по нормам, допущения авторов отмечены в источнике.`),
     h("div", { class: "grid cols-2" },
       h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Класс"), h("th", { class: "n" }, "E, МПа"), h("th", {}, "Источник"), h("th", {}, ""))),
         h("tbody", {}, classes.map(([k, v]) => h("tr", {}, h("td", {}, k), h("td", { class: "n" }, num(v.E_mpa, 0)), h("td", { class: "small" }, v.source), h("td", {}, flags(v))))))),
@@ -51,9 +52,9 @@ function matsView(m, stats) {
 
 function pricesView(p, stats) {
   return h("section", { class: "sheet" }, h("span", { class: "tag" }, "База Сметчика"),
-    h("p", {}, `Позиций прайса: ${stats.prices.total}, поставщиков: ${stats.prices.suppliers}. Сметчик берёт цены только отсюда, с указанием поставщика и даты.`),
-    h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["Поставщик", "Позиция", "Ед.", "Цена", "Дата", ""].map((t, i) => h("th", { class: i === 3 ? "n" : "" }, t)))),
-      h("tbody", {}, p.items.map((i) => h("tr", {}, h("td", {}, i.supplier), h("td", {}, i.title), h("td", {}, i.unit), h("td", { class: "n" }, money(i.price_kzt)), h("td", {}, i.date), h("td", {}, i.demo ? h("span", { class: "flag demo" }, "демо") : null)))))),
+    h("p", {}, `Позиций прайса: ${stats.prices.total}, поставщиков: ${stats.prices.suppliers}. Сметчик берёт цены только отсюда, с указанием поставщика и даты. Цены сняты с открытых страниц, сами страницы дату не указывают.`),
+    h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["Поставщик", "Позиция", "Ед.", "Цена", "Дата снятия", "Источник"].map((t, i) => h("th", { class: i === 3 ? "n" : "" }, t)))),
+      h("tbody", {}, p.items.map((i) => h("tr", {}, h("td", {}, i.supplier), h("td", {}, i.title), h("td", {}, i.unit), h("td", { class: "n" }, money(i.price_kzt)), h("td", {}, i.date), h("td", {}, i.demo ? h("span", { class: "flag demo" }, "демо") : null, srcLink(i.url, i.note))))))),
     h("h3", { style: "margin-top:16px" }, "Нормы расхода"),
     h("ul", {}, Object.values(p.consumption || {}).map((c) => h("li", {}, `${c.title}: ${num(c.value)} ${c.unit}. ${c.source}`))));
 }

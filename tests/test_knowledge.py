@@ -5,13 +5,15 @@ from backend.app.config import DATA_DIR
 from backend.app.knowledge import KnowledgeBase, get_kb, tokenize
 
 
-def test_demo_data_is_valid_and_flagged_demo():
+def test_data_is_valid_sourced_and_honestly_unverified():
     kb = get_kb()
     assert kb.problems == []
     stats = kb.stats()
-    assert stats["norms"]["total"] == stats["norms"]["demo"] > 0
-    assert stats["norms"]["verified"] == 0
-    assert stats["prices"]["suppliers"] == 3
+    assert stats["norms"]["total"] > 0 and stats["norms"]["demo"] == 0
+    assert stats["norms"]["verified"] == 0  # человек ещё не сверял: система не должна говорить «сверено»
+    assert stats["prices"]["suppliers"] == 2
+    assert all(e.get("url") for e in kb.norms)
+    assert all(i.get("url") and i["date"] for i in kb.prices)
 
 
 def test_tokenize_stems_russian_forms_together():
@@ -21,9 +23,9 @@ def test_tokenize_stems_russian_forms_together():
 
 def test_search_finds_the_right_clause():
     kb = get_kb()
-    assert kb.search("ширина лестничного марша")[0]["id"] == "DEMO-N-001"
-    assert kb.search("прогиб плиты")[0]["id"] == "DEMO-N-007"
-    assert kb.search("эвакуационный выход ширина")[0]["id"] == "DEMO-N-004"
+    assert kb.search("ширина лестничного марша")[0]["id"] == "SNIP31-8.2-t81"
+    assert kb.search("предельный прогиб плиты")[0]["id"] == "SNIP2.01.07-10.7-t19"
+    assert kb.search("ширина эвакуационного выхода")[0]["id"].startswith("SP1-4.2.19")
 
 
 def test_search_returns_nothing_for_unrelated_query():
@@ -37,11 +39,11 @@ def test_search_topic_filter():
 
 def test_validate_reports_broken_rules(tmp_path):
     shutil.copytree(DATA_DIR, tmp_path / "data")
-    path = tmp_path / "data" / "normativ" / "demo_norms.json"
+    path = tmp_path / "data" / "normativ" / "norms_ru.json"
     data = json.loads(path.read_text(encoding="utf-8"))
     data["entries"][0]["rule"]["op"] = "≈"
-    data["entries"][1]["rule"]["param"] = "no_such_param"
-    data["entries"][2]["id"] = data["entries"][3]["id"]
+    data["entries"][3]["rule"]["param"] = "no_such_param"
+    data["entries"][1]["id"] = data["entries"][2]["id"]
     path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     problems = KnowledgeBase(tmp_path / "data").problems
     assert any("операция" in p for p in problems)
@@ -51,7 +53,7 @@ def test_validate_reports_broken_rules(tmp_path):
 
 def test_broken_json_does_not_crash_loading(tmp_path):
     shutil.copytree(DATA_DIR, tmp_path / "data")
-    (tmp_path / "data" / "smetchik" / "demo_prices.json").write_text("{не json", encoding="utf-8")
+    (tmp_path / "data" / "smetchik" / "prices.json").write_text("{не json", encoding="utf-8")
     kb = KnowledgeBase(tmp_path / "data")
     assert kb.prices == []
     assert any("не удалось прочитать" in p for p in kb.problems)

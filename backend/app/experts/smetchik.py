@@ -1,10 +1,11 @@
 """Эксперт «Сметчик».
 
-База: прайсы поставщиков и нормы расхода (data/smetchik/*.json).
+База: прайсы поставщиков и норма расхода арматуры (data/smetchik/*.json).
 
-Что делает эксперт: по плите перекрытия считает объёмы (бетон, арматура,
-опалубка), складывает цену у каждого поставщика, у которого есть все позиции,
-и сравнивает самое дешёвое предложение с бюджетом.
+Что делает эксперт: по плите перекрытия считает объёмы бетона и арматуры, для
+каждой позиции берёт самую низкую цену среди поставщиков в базе и сравнивает
+сумму с бюджетом. Опалубка, работы, доставка и НДС не считаются: открытых
+прайсов на них в базе нет. Об этом эксперт говорит прямо.
 Смета не влияет на безопасность: превышение бюджета даёт замечание.
 """
 
@@ -16,6 +17,12 @@ from ..fmt import num
 from ..knowledge import get_kb
 from ..params import Case, ask_text
 from ..schemas import SMETCHIK, Evidence, ExpertResult, Status
+
+NOT_INCLUDED = [
+    "Опалубка, монтаж, работы и накладные расходы не входят: прайсов на них в базе нет.",
+    "Доставка бетона и НДС не учтены: цены даны с завода, как в прайсах поставщиков.",
+    "Арматура считается по цене Ø12 мм и допущению о расходе кг на 1 м³, это не проектное армирование.",
+]
 
 
 def check(case: Case) -> ExpertResult:
@@ -40,117 +47,114 @@ def check(case: Case) -> ExpertResult:
             status=Status.NEED_DATA,
             summary="Смета не посчитана: не хватает данных.",
             missing_params=[ask_text(n) for n in missing],
+            details={"not_checked": NOT_INCLUDED},
         )
 
     assert p.slab_area_m2 is not None and p.slab_thickness_mm is not None and p.concrete_class
     rebar_rate = kb.consumption.get("rebar_kg_per_m3")
-    form_rate = kb.consumption.get("formwork_m2_per_m2")
-    if not rebar_rate or not form_rate:
+    if not rebar_rate:
         return ExpertResult(
             expert=SMETCHIK,
             status=Status.NEED_DATA,
-            summary="В базе нет норм расхода арматуры и опалубки.",
+            summary="В базе нет нормы расхода арматуры.",
+            details={"not_checked": NOT_INCLUDED},
         )
 
     volume = p.slab_area_m2 * p.slab_thickness_mm / 1000
     rebar_kg = volume * float(rebar_rate["value"])
-    formwork_m2 = p.slab_area_m2 * float(form_rate["value"])
     quantities = [
         {"key": f"concrete:{p.concrete_class}", "title": f"Бетон {p.concrete_class}", "qty": round(volume, 3), "unit": "м³"},
-        {"key": "rebar", "title": "Арматура", "qty": round(rebar_kg, 1), "unit": "кг"},
-        {"key": "formwork", "title": "Опалубка", "qty": round(formwork_m2, 2), "unit": "м²"},
+        {"key": "rebar", "title": "Арматура А500С Ø12", "qty": round(rebar_kg, 1), "unit": "кг"},
     ]
 
-    by_supplier: dict[str, dict[str, dict[str, Any]]] = {}
-    for item in kb.prices:
-        by_supplier.setdefault(item["supplier"], {})[item["material"]] = item
-
-    offers: list[dict[str, Any]] = []
-    incomplete: list[dict[str, Any]] = []
-    for supplier, items in by_supplier.items():
-        lines, absent = [], []
-        for q in quantities:
-            item = items.get(q["key"])
-            if item is None:
-                absent.append(q["title"])
-                continue
-            lines.append(
-                {
-                    "title": q["title"],
-                    "qty": q["qty"],
-                    "unit": q["unit"],
-                    "price": item["price_kzt"],
-                    "sum": round(q["qty"] * item["price_kzt"]),
-                    "date": item["date"],
-                    "demo": bool(item.get("demo")),
-                    "verified": bool(item.get("verified")),
-                }
-            )
-        if absent:
-            incomplete.append({"supplier": supplier, "missing": absent})
+    lines: list[dict[str, Any]] = []
+    absent: list[str] = []
+    for q in quantities:
+        options = [item for item in kb.prices if item["material"] == q["key"]]
+        if not options:
+            absent.append(q["title"])
             continue
-        offers.append(
+        best = min(options, key=lambda item: item["price_kzt"])
+        lines.append(
             {
-                "supplier": supplier,
-                "date": max(line["date"] for line in lines),
-                "lines": lines,
-                "total": sum(line["sum"] for line in lines),
-                "demo": any(line["demo"] for line in lines),
-                "verified": all(line["verified"] for line in lines),
+                "title": f"{q['title']} ({best['supplier']})",
+                "qty": q["qty"],
+                "unit": q["unit"],
+                "price": best["price_kzt"],
+                "sum": round(q["qty"] * best["price_kzt"]),
+                "supplier": best["supplier"],
+                "date": best["date"],
+                "url": best.get("url", ""),
+                "note": best.get("note", ""),
+                "demo": bool(best.get("demo")),
+                "verified": bool(best.get("verified")),
             }
         )
 
-    details: dict[str, Any] = {"quantities": quantities, "incomplete": incomplete, "budget": p.budget_kzt}
+    details: dict[str, Any] = {"quantities": quantities, "budget": p.budget_kzt, "not_checked": NOT_INCLUDED}
 
-    if not offers:
+    if absent:
         details["offers"] = []
         return ExpertResult(
             expert=SMETCHIK,
             status=Status.NEED_DATA,
-            summary="Ни у одного поставщика в базе нет всех нужных позиций.",
+            summary="В прайсах базы нет цены на: " + ", ".join(absent) + ". Смета не посчитана.",
+            missing_params=[f"класс бетона из прайсов: {', '.join(sorted(m['material'].split(':')[1] for m in kb.prices if m['material'].startswith('concrete:')))}"]
+            if any(a.startswith("Бетон") for a in absent)
+            else [],
             details=details,
         )
 
-    offers.sort(key=lambda o: o["total"])
-    cheapest = offers[0]
-    details["offers"] = offers
-    details["cheapest"] = cheapest["supplier"]
+    total = sum(line["sum"] for line in lines)
+    suppliers = sorted({line["supplier"] for line in lines})
+    offer = {
+        "supplier": " + ".join(suppliers),
+        "date": max(line["date"] for line in lines),
+        "lines": lines,
+        "total": total,
+        "demo": any(line["demo"] for line in lines),
+        "verified": all(line["verified"] for line in lines),
+    }
+    details["offers"] = [offer]
+    details["cheapest"] = offer["supplier"]
 
     evidence = [
         Evidence(
             kind="price",
-            ref=f"{o['supplier']}, прайс от {o['date']}",
-            detail=f"итого {num(o['total'], 0)} ₸",
-            verified=o["verified"],
-            demo=o["demo"],
-            source_id=f"price:{o['supplier']}",
+            ref=f"{line['supplier']}, цена от {line['date']}",
+            detail=(
+                f"{line['title'].split(' (')[0]}: {num(line['price'], 0)} ₸ за {line['unit']}, "
+                f"{num(line['qty'])} {line['unit']} = {num(line['sum'], 0)} ₸. {line['note']} {line['url']}".strip()
+            ),
+            verified=line["verified"],
+            demo=line["demo"],
+            source_id=f"price:{line['supplier']}",
         )
-        for o in offers
+        for line in lines
     ]
-    for key, row in (("rebar_kg_per_m3", rebar_rate), ("formwork_m2_per_m2", form_rate)):
-        evidence.append(
-            Evidence(
-                kind="data",
-                ref=row.get("title", key),
-                detail=f"{num(float(row['value']))} {row.get('unit', '')}. Источник: {row.get('source', '—')}",
-                verified=bool(row.get("verified")),
-                demo=bool(row.get("demo")),
-                source_id=f"consumption:{key}",
-            )
+    evidence.append(
+        Evidence(
+            kind="data",
+            ref=rebar_rate.get("title", "Расход арматуры"),
+            detail=f"{num(float(rebar_rate['value']))} {rebar_rate.get('unit', '')}. Источник: {rebar_rate.get('source', '—')}",
+            verified=bool(rebar_rate.get("verified")),
+            demo=bool(rebar_rate.get("demo")),
+            source_id="consumption:rebar_kg_per_m3",
         )
+    )
 
-    total_text = f"{num(cheapest['total'], 0)} ₸ ({cheapest['supplier']})"
+    total_text = f"{num(total, 0)} ₸ (бетон и арматура, без опалубки, работ и доставки)"
     if p.budget_kzt is None:
         status = Status.ACCEPT
-        summary = f"Минимальная стоимость плиты: {total_text}. Бюджет не указан, сравнить не с чем."
-    elif cheapest["total"] <= p.budget_kzt:
+        summary = f"Материалы плиты: {total_text}. Бюджет не указан, сравнить не с чем."
+    elif total <= p.budget_kzt:
         status = Status.ACCEPT
-        summary = f"Укладывается в бюджет: {total_text} при бюджете {num(p.budget_kzt, 0)} ₸."
+        summary = f"Материалы укладываются в бюджет: {total_text} при бюджете {num(p.budget_kzt, 0)} ₸."
     else:
-        over = cheapest["total"] - p.budget_kzt
+        over = total - p.budget_kzt
         status = Status.REVISE
         summary = (
-            f"Не укладывается в бюджет: минимум {total_text} при бюджете {num(p.budget_kzt, 0)} ₸, "
+            f"Материалы не укладываются в бюджет: {total_text} при бюджете {num(p.budget_kzt, 0)} ₸, "
             f"превышение {num(over, 0)} ₸ ({num(over / p.budget_kzt * 100, 0)}%)."
         )
 

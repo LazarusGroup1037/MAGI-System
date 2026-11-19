@@ -49,7 +49,7 @@ def test_health_and_index_and_static():
 
 
 def test_check_endpoint_returns_verdict_and_disclaimer():
-    status, _, raw = call("/api/check", {"text": "Жилой дом, 5 этажей. Лестничный марш шириной 0,7 м.", "use_ai": False})
+    status, _, raw = call("/api/check", {"text": "Плита перекрытия толщиной 80 мм, пролёт 6 м, бетон B25, нагрузка 3 кН/м2.", "use_ai": False})
     data = json.loads(raw)
     assert status == 200 and data["arbiter"]["verdict"] == "reject" and data["disclaimer"]
 
