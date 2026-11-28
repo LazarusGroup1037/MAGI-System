@@ -11,6 +11,8 @@
 
 Настройка (переменные окружения):
     ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY   ключи провайдеров
+    ANTHROPIC_API_KEYS, OPENAI_API_KEYS, GEMINI_API_KEYS   несколько ключей через запятую: когда у одного кончился
+        лимит (429), берётся следующий
     MAGI_MODEL_ANTHROPIC / MAGI_MODEL_OPENAI / MAGI_MODEL_GEMINI   названия моделей
     MAGI_CHAIN_EXTRACT / MAGI_CHAIN_EXPLAIN / MAGI_CHAIN_ASK        цепочки вручную,
         например: anthropic:claude-sonnet-5-5,openai:<модель>,gemini:<модель>
@@ -49,13 +51,15 @@ ANTHROPIC_DEFAULTS = {"extract": "claude-haiku-5-5", "explain": "claude-sonnet-5
 
 BREAKER_FAILS = 3
 BREAKER_WINDOW_SEC = 60.0
+QUOTA_COOLDOWN_SEC = 600.0  # после 429 не обращаемся к этой паре ключ+модель 10 минут
 _MODEL_RE = re.compile(r"[A-Za-z0-9._\-]+")
 
 
 class LLMError(Exception):
-    def __init__(self, message: str, retryable: bool = False) -> None:
+    def __init__(self, message: str, retryable: bool = False, quota: bool = False) -> None:
         super().__init__(message)
         self.retryable = retryable
+        self.quota = quota  # лимит ключа или модели исчерпан (HTTP 429): на время отключаем эту пару ключ+модель
 
 
 class LLMUnavailable(Exception):
@@ -88,7 +92,8 @@ def default_http_post(url: str, headers: dict[str, str], body: dict[str, Any], t
         with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 (https, фиксированные хосты)
             return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
-        raise LLMError(f"HTTP {exc.code}", retryable=exc.code in (408, 409, 429) or exc.code >= 500) from None
+        # 429: лимит модели исчерпан, повтор той же модели бесполезен, берём следующую в цепочке
+        raise LLMError(f"HTTP {exc.code}", retryable=exc.code in (408, 409) or exc.code >= 500, quota=exc.code == 429) from None
     except (urllib.error.URLError, TimeoutError, OSError):
         raise LLMError("сеть или таймаут", retryable=True) from None
     except (json.JSONDecodeError, UnicodeDecodeError):
@@ -119,14 +124,25 @@ class LLMService:
         self._sleep = sleep
         self._timeout = timeout
         self._fails: dict[str, list[float]] = {}
+        self._cooldown: dict[str, float] = {}
         self._day = ""
         self._calls = 0
         self._lock = threading.Lock()
 
     # ---------------------------------------------------------- настройки
 
+    def keys(self, provider: str) -> list[str]:
+        """Ключи провайдера: основной (GEMINI_API_KEY) и список через запятую (GEMINI_API_KEYS)."""
+        found: list[str] = []
+        for name in (KEY_ENV[provider], KEY_ENV[provider] + "S"):
+            for part in re.split(r"[,\s]+", self._env.get(name) or ""):
+                if part.strip() and part.strip() not in found:
+                    found.append(part.strip())
+        return found
+
     def key(self, provider: str) -> str:
-        return (self._env.get(KEY_ENV[provider]) or "").strip()
+        keys = self.keys(provider)
+        return keys[0] if keys else ""
 
     def chain(self, role: str) -> list[ModelRef]:
         spec = (self._env.get(f"MAGI_CHAIN_{role.upper()}") or "").strip()
@@ -150,10 +166,14 @@ class LLMService:
         except ValueError:
             return 500
 
-    def _breaker_open(self, provider: str) -> bool:
+    def _breaker_open(self, ref: ModelRef, index: int = 0) -> bool:
+        """Предохранитель отдельно для каждой пары модель+ключ: лимиты у них свои."""
         now = self._clock()
-        recent = [t for t in self._fails.get(provider, []) if now - t < BREAKER_WINDOW_SEC]
-        self._fails[provider] = recent
+        key = f"{ref}#{index}"
+        if now < self._cooldown.get(key, 0.0):
+            return True
+        recent = [t for t in self._fails.get(key, []) if now - t < BREAKER_WINDOW_SEC]
+        self._fails[key] = recent
         return len(recent) >= BREAKER_FAILS
 
     def status(self) -> dict[str, Any]:
@@ -166,7 +186,9 @@ class LLMService:
                         "title": PROVIDER_TITLE[ref.provider],
                         "model": ref.model,
                         "configured": bool(self.key(ref.provider)),
-                        "breaker_open": self._breaker_open(ref.provider),
+                        "keys": len(self.keys(ref.provider)),
+                        "breaker_open": bool(self.keys(ref.provider))
+                        and all(self._breaker_open(ref, i) for i in range(len(self.keys(ref.provider)))),
                     }
                     for ref in self.chain(role)
                 ]
@@ -205,39 +227,45 @@ class LLMService:
                 raise LLMUnavailable("суточный лимит обращений к ИИ исчерпан")
             self._calls += 1
 
-    def _record_fail(self, provider: str) -> None:
+    def _record_fail(self, ref: ModelRef, index: int = 0, quota: bool = False) -> None:
         with self._lock:
-            self._fails.setdefault(provider, []).append(self._clock())
+            slot = f"{ref}#{index}"
+            self._fails.setdefault(slot, []).append(self._clock())
+            if quota:
+                self._cooldown[slot] = self._clock() + QUOTA_COOLDOWN_SEC
 
     def complete(self, role: str, system: str, prompt: str, max_tokens: int = 700) -> LLMResult:
+        """Идёт по цепочке моделей; у каждой модели перебирает ключи (если их несколько)."""
         attempts: list[str] = []
         for ref in self.chain(role):
-            if not self.key(ref.provider):
+            keys = self.keys(ref.provider)
+            if not keys:
                 attempts.append(f"{ref}: нет ключа")
                 continue
-            with self._lock:
-                blocked = self._breaker_open(ref.provider)
-            if blocked:
-                attempts.append(f"{ref}: временно отключён после ошибок")
-                continue
-            for attempt in range(2):
-                self._reserve_call()
-                try:
-                    text = self._call(ref, system, prompt, max_tokens)
-                    return LLMResult(text=text, model=ref, attempts=attempts)
-                except LLMError as exc:
-                    attempts.append(f"{ref}: {exc}")
-                    self._record_fail(ref.provider)
-                    log.warning("ИИ-вызов %s не удался: %s", ref, exc)
-                    if not exc.retryable:
-                        break
-                    self._sleep(0.4 * (attempt + 1))
+            for index, key in enumerate(keys):
+                label = f"{ref} (ключ {index + 1})" if len(keys) > 1 else str(ref)
+                with self._lock:
+                    blocked = self._breaker_open(ref, index)
+                if blocked:
+                    attempts.append(f"{label}: временно отключён после ошибок или лимита")
+                    continue
+                for attempt in range(2):
+                    self._reserve_call()
+                    try:
+                        text = self._call(ref, system, prompt, max_tokens, key)
+                        return LLMResult(text=text, model=ref, attempts=attempts)
+                    except LLMError as exc:
+                        attempts.append(f"{label}: {exc}")
+                        self._record_fail(ref, index, exc.quota)
+                        log.warning("ИИ-вызов %s не удался: %s", label, exc)
+                        if not exc.retryable:
+                            break
+                        self._sleep(0.4 * (attempt + 1))
         raise LLMUnavailable("; ".join(attempts) or "нет настроенных моделей")
 
-    def _call(self, ref: ModelRef, system: str, prompt: str, max_tokens: int) -> str:
+    def _call(self, ref: ModelRef, system: str, prompt: str, max_tokens: int, key: str) -> str:
         if not _MODEL_RE.fullmatch(ref.model):
             raise LLMError("недопустимое имя модели")
-        key = self.key(ref.provider)
         try:
             if ref.provider == "anthropic":
                 data = self._post(

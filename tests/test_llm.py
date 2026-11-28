@@ -148,3 +148,64 @@ def test_explain_rejects_invented_numbers_and_strips_markdown():
     bad = Fake(anthropic={"content": [{"type": "text", "text": "Прогиб 99 мм."}]})
     with pytest.raises(ValueError):
         llm.explain(service({"ANTHROPIC_API_KEY": "k"}, bad), facts)
+
+
+def test_same_provider_chain_falls_back_to_next_model():
+    # у каждой модели свой лимит: сбои первой не должны отключать вторую того же провайдера
+    env = {"GEMINI_API_KEY": "k", "MAGI_CHAIN_ASK": "gemini:best,gemini:backup"}
+    fake = Fake(**{"models/best:": LLMError("HTTP 503", True), "models/backup:": GEMINI_OK})
+    svc = service(env, fake)
+    for _ in range(3):  # у первой модели набирается больше порога ошибок
+        res = svc.complete("ask", "s", "p")
+        assert res.text == "ответ G" and res.model.model == "backup"
+    assert any("models/best:" in c for c in fake.calls)
+
+
+def test_quota_error_429_goes_to_next_model_without_retry():
+    env = {"GEMINI_API_KEY": "k", "MAGI_CHAIN_ASK": "gemini:best,gemini:backup"}
+    err = LLMError("HTTP 429", retryable=False)
+    fake = Fake(**{"models/best:": err, "models/backup:": GEMINI_OK})
+    res = service(env, fake).complete("ask", "s", "p")
+    assert res.model.model == "backup" and sum("models/best:" in c for c in fake.calls) == 1
+
+
+def _by_key(replies):
+    calls = []
+
+    def post(url, headers, body, timeout):
+        key = headers["x-goog-api-key"]
+        calls.append(key)
+        reply = replies[key]
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    return post, calls
+
+
+def test_multiple_keys_rotate_when_quota_is_exhausted():
+    post, calls = _by_key({"k1": LLMError("HTTP 429", quota=True), "k2": GEMINI_OK})
+    now = [0.0]
+    svc = LLMService(env={"GEMINI_API_KEYS": "k1, k2", "MAGI_MODEL_GEMINI": "m"}, http_post=post, clock=lambda: now[0], sleep=lambda s: None)
+    assert svc.complete("ask", "s", "p").text == "ответ G"
+    assert calls == ["k1", "k2"]
+    calls.clear()
+    assert svc.complete("ask", "s", "p").text == "ответ G"
+    assert calls == ["k2"]  # ключ с исчерпанным лимитом 10 минут не трогаем
+    now[0] = llm.QUOTA_COOLDOWN_SEC + 1
+    calls.clear()
+    svc.complete("ask", "s", "p")
+    assert calls[0] == "k1"
+
+
+def test_single_and_plural_key_variables_are_merged_without_duplicates():
+    svc = LLMService(env={"GEMINI_API_KEY": "a", "GEMINI_API_KEYS": "a,b\nc"})
+    assert svc.keys("gemini") == ["a", "b", "c"]
+
+
+def test_keys_never_appear_in_error_text():
+    post, _ = _by_key({"secret-1": LLMError("HTTP 429", quota=True), "secret-2": LLMError("HTTP 429", quota=True)})
+    svc = LLMService(env={"GEMINI_API_KEYS": "secret-1,secret-2", "MAGI_MODEL_GEMINI": "m"}, http_post=post, sleep=lambda s: None)
+    with pytest.raises(LLMUnavailable) as exc:
+        svc.complete("ask", "s", "p")
+    assert "secret" not in str(exc.value) and "ключ 2" in str(exc.value)
