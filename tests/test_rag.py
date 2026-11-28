@@ -22,13 +22,13 @@ def test_no_hits_says_not_found_and_invents_nothing():
 
 def test_extractive_without_ai_cites_real_clause():
     r = ask(OFFLINE, get_kb(), "какая ширина лестничного марша?")
-    assert r["mode"] == "extractive" and "п. 8.2" in r["answer"]
-    assert r["sources"][0]["id"] == "SNIP31-8.2-t81" and r["sources"][0]["demo"] is False and r["sources"][0]["verified"] is False
+    assert r["mode"] == "extractive" and "п. 4.4.3.6" in r["answer"]
+    assert r["sources"][0]["id"] == "SPRK3.02-101-4.4.3.6-t6" and r["sources"][0]["demo"] is False and r["sources"][0]["verified"] is False
     assert any("нет ключей" in n for n in r["notes"])
 
 
 def test_ai_answer_with_valid_citation_is_kept():
-    r = ask(svc("Не менее 1,05 м [SNIP31-8.2-t81]."), get_kb(), "ширина лестничного марша")
+    r = ask(svc("Не менее 1,05 м [SPRK3.02-101-4.4.3.6-t6]."), get_kb(), "ширина лестничного марша")
     assert r["mode"] == "ai" and r["model"].startswith("anthropic:")
 
 

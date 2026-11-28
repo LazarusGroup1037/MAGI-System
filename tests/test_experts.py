@@ -15,9 +15,9 @@ def case(text="", **params):
 def test_normativ_revise_cites_clause_and_is_not_demo():
     r = normativ.check(case("5-этажный жилой дом. Лестничный марш шириной 0,9 м."))
     assert r.status == Status.REVISE
-    assert "п. 8.2, табл. 8.1" in r.summary
+    assert "п. 4.4.3.6, табл. 6" in r.summary
     ev = r.evidence[0]
-    assert ev.kind == "norm" and ev.demo is False and ev.verified is False and ev.source_id == "SNIP31-8.2-t81"
+    assert ev.kind == "norm" and ev.demo is False and ev.verified is False and ev.source_id == "SPRK3.02-101-4.4.3.6-t6"
 
 
 def test_normativ_threshold_is_inclusive_and_has_no_invented_reject_level():
@@ -43,7 +43,7 @@ def test_normativ_asks_for_conditions_it_needs():
 def test_normativ_not_applicable_is_skipped():
     r = normativ.check(case("Жилой дом, 1 этаж. Лестничный марш шириной 0,9 м."))
     assert r.status == Status.SKIPPED
-    assert r.details["not_applicable"][0]["id"] == "SNIP31-8.2-t81"
+    assert r.details["not_applicable"][0]["id"] == "SPRK3.02-101-4.4.3.6-t6"
 
 
 def test_normativ_slab_has_no_numeric_rule_and_says_so():
