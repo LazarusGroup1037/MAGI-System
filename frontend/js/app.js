@@ -68,9 +68,6 @@ async function loadMeta() {
     if (state.meta.demo_data) {
       b.textContent = "Учебная версия: нормы, значения и цены в базах демонстрационные. Результаты нельзя использовать как заключение.";
       b.hidden = false;
-    } else if (state.meta.unverified_data) {
-      b.textContent = "Данные собраны из открытых источников (ширина лестничных маршей из СП РК 3.02-101-2012; эвакуация и прогибы пока по российским сводам правил; цены поставщиков Алматы) и ещё не сверены командой. Результаты нельзя использовать как заключение.";
-      b.hidden = false;
     }
   } catch { state.meta = { ai_enabled: false, demo_data: true, topics: {} }; }
 }

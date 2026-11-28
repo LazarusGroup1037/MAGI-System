@@ -167,3 +167,45 @@ def test_quota_error_429_goes_to_next_model_without_retry():
     fake = Fake(**{"models/best:": err, "models/backup:": GEMINI_OK})
     res = service(env, fake).complete("ask", "s", "p")
     assert res.model.model == "backup" and sum("models/best:" in c for c in fake.calls) == 1
+
+
+def _by_key(replies):
+    calls = []
+
+    def post(url, headers, body, timeout):
+        key = headers["x-goog-api-key"]
+        calls.append(key)
+        reply = replies[key]
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    return post, calls
+
+
+def test_multiple_keys_rotate_when_quota_is_exhausted():
+    post, calls = _by_key({"k1": LLMError("HTTP 429", quota=True), "k2": GEMINI_OK})
+    now = [0.0]
+    svc = LLMService(env={"GEMINI_API_KEYS": "k1, k2", "MAGI_MODEL_GEMINI": "m"}, http_post=post, clock=lambda: now[0], sleep=lambda s: None)
+    assert svc.complete("ask", "s", "p").text == "ответ G"
+    assert calls == ["k1", "k2"]
+    calls.clear()
+    assert svc.complete("ask", "s", "p").text == "ответ G"
+    assert calls == ["k2"]  # ключ с исчерпанным лимитом 10 минут не трогаем
+    now[0] = llm.QUOTA_COOLDOWN_SEC + 1
+    calls.clear()
+    svc.complete("ask", "s", "p")
+    assert calls[0] == "k1"
+
+
+def test_single_and_plural_key_variables_are_merged_without_duplicates():
+    svc = LLMService(env={"GEMINI_API_KEY": "a", "GEMINI_API_KEYS": "a,b\nc"})
+    assert svc.keys("gemini") == ["a", "b", "c"]
+
+
+def test_keys_never_appear_in_error_text():
+    post, _ = _by_key({"secret-1": LLMError("HTTP 429", quota=True), "secret-2": LLMError("HTTP 429", quota=True)})
+    svc = LLMService(env={"GEMINI_API_KEYS": "secret-1,secret-2", "MAGI_MODEL_GEMINI": "m"}, http_post=post, sleep=lambda s: None)
+    with pytest.raises(LLMUnavailable) as exc:
+        svc.complete("ask", "s", "p")
+    assert "secret" not in str(exc.value) and "ключ 2" in str(exc.value)
