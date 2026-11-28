@@ -17,7 +17,7 @@
     MAGI_CHAIN_EXTRACT / MAGI_CHAIN_EXPLAIN / MAGI_CHAIN_ASK        цепочки вручную,
         например: anthropic:claude-sonnet-5-5,openai:<модель>,gemini:<модель>
     MAGI_LLM_DAILY_CAP   максимум обращений к ИИ в сутки (по умолчанию 500)
-    MAGI_LLM_BUDGET_SEC  общий предел времени одного обращения к ИИ вместе с запасными моделями (по умолчанию 15 с)
+    MAGI_LLM_BUDGET_SEC  общий предел времени одного обращения к ИИ вместе с запасными моделями (по умолчанию 25 с)
 """
 
 from __future__ import annotations
@@ -53,14 +53,16 @@ ANTHROPIC_DEFAULTS = {"extract": "claude-haiku-5-5", "explain": "claude-sonnet-5
 BREAKER_FAILS = 3
 BREAKER_WINDOW_SEC = 60.0
 QUOTA_COOLDOWN_SEC = 600.0  # после 429 не обращаемся к этой паре ключ+модель 10 минут
+OVERLOAD_COOLDOWN_SEC = 90.0  # после 503 или таймаута: модель перегружена, 1.5 минуты идём сразу к следующей
 _MODEL_RE = re.compile(r"[A-Za-z0-9._\-]+")
 
 
 class LLMError(Exception):
-    def __init__(self, message: str, retryable: bool = False, quota: bool = False) -> None:
+    def __init__(self, message: str, retryable: bool = False, quota: bool = False, overloaded: bool = False) -> None:
         super().__init__(message)
         self.retryable = retryable
         self.quota = quota  # лимит ключа или модели исчерпан (HTTP 429): на время отключаем эту пару ключ+модель
+        self.overloaded = overloaded  # модель перегружена (503) или не ответила вовремя: идём к следующей без повтора
 
 
 class LLMUnavailable(Exception):
@@ -94,9 +96,10 @@ def default_http_post(url: str, headers: dict[str, str], body: dict[str, Any], t
             return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         # 429: лимит модели исчерпан, повтор той же модели бесполезен, берём следующую в цепочке
-        raise LLMError(f"HTTP {exc.code}", retryable=exc.code in (408, 409) or exc.code >= 500, quota=exc.code == 429) from None
+        overloaded = exc.code in (500, 502, 503, 504)
+        raise LLMError(f"HTTP {exc.code}", retryable=exc.code in (408, 409) or (exc.code >= 500 and not overloaded), quota=exc.code == 429, overloaded=overloaded) from None
     except (urllib.error.URLError, TimeoutError, OSError):
-        raise LLMError("сеть или таймаут", retryable=True) from None
+        raise LLMError("сеть или таймаут", overloaded=True) from None
     except (json.JSONDecodeError, UnicodeDecodeError):
         raise LLMError("ответ не JSON", retryable=True) from None
 
@@ -117,7 +120,7 @@ class LLMService:
         http_post: HttpPost | None = None,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
-        timeout: float = 12.0,
+        timeout: float = 10.0,
     ) -> None:
         self._env = env if env is not None else os.environ
         self._post = http_post or default_http_post
@@ -228,18 +231,20 @@ class LLMService:
                 raise LLMUnavailable("суточный лимит обращений к ИИ исчерпан")
             self._calls += 1
 
-    def _record_fail(self, ref: ModelRef, index: int = 0, quota: bool = False) -> None:
+    def _record_fail(self, ref: ModelRef, index: int = 0, quota: bool = False, overloaded: bool = False) -> None:
         with self._lock:
             slot = f"{ref}#{index}"
             self._fails.setdefault(slot, []).append(self._clock())
             if quota:
                 self._cooldown[slot] = self._clock() + QUOTA_COOLDOWN_SEC
+            elif overloaded:
+                self._cooldown[slot] = self._clock() + OVERLOAD_COOLDOWN_SEC
 
     def budget(self) -> float:
         try:
-            return max(3.0, float(self._env.get("MAGI_LLM_BUDGET_SEC") or 15))
+            return max(3.0, float(self._env.get("MAGI_LLM_BUDGET_SEC") or 25))
         except ValueError:
-            return 15.0
+            return 25.0
 
     def complete(self, role: str, system: str, prompt: str, max_tokens: int = 700) -> LLMResult:
         """Идёт по цепочке моделей; у каждой модели перебирает ключи (если их несколько).
@@ -270,7 +275,7 @@ class LLMService:
                         return LLMResult(text=text, model=ref, attempts=attempts)
                     except LLMError as exc:
                         attempts.append(f"{label}: {exc}")
-                        self._record_fail(ref, index, exc.quota)
+                        self._record_fail(ref, index, exc.quota, exc.overloaded)
                         log.warning("ИИ-вызов %s не удался: %s", label, exc)
                         if not exc.retryable:
                             break
