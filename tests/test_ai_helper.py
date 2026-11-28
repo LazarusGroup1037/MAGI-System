@@ -101,3 +101,47 @@ def test_arbiter_base_reject_is_not_overridden_by_ai_accept():
         ExpertResult(expert=AI_EXPERT, status=Status.ACCEPT, summary="ок по ИИ"),
     ]
     assert decide(base).verdict == Verdict.REJECT
+
+
+COLUMN = "Железобетонная колонна 400x400 мм, высота 3 м, нагрузка 1200 кН. Стоимость колонны 150 000 тенге."
+
+
+def roles_reply():
+    return {
+        "findings": [
+            {"role": "constructor", "topic": "несущая способность колонны", "requirement": "N не более 1500 кН", "actual": "1200 кН",
+             "complies": "yes", "comment": "запас есть", "source": None, "needs": []},
+            {"role": "smetchik", "topic": "стоимость", "requirement": "около 130 000 тенге", "actual": "150 000 тенге",
+             "complies": "no", "comment": "оценка выше рынка", "source": None, "needs": ["объём бетона"]},
+        ]
+    }
+
+
+def test_ai_acts_as_constructor_and_smetchik_when_code_has_no_data():
+    r = run(COLUMN, roles_reply())
+    ai = next(e for e in r.experts if e.expert == AI_EXPERT)
+    roles = {f["role"] for f in ai.details["findings"]}
+    assert roles == {"constructor", "smetchik"}
+    assert any("оценка ИИ, не из прайса" == ev.ref for ev in ai.evidence)
+    assert r.arbiter.verdict == Verdict.ACCEPT_WITH_NOTES
+
+
+def test_cost_finding_alone_never_gives_revise_or_reject():
+    res = ai_helper.build_result(ai_helper.sanitize({"findings": roles_reply()["findings"][1:]}), "m")
+    assert res.status == Status.ACCEPT
+
+
+def test_constructor_no_finding_gives_revise():
+    data = roles_reply()
+    data["findings"][0]["complies"] = "no"
+    assert run(COLUMN, data).arbiter.verdict == Verdict.REVISE
+
+
+def test_slab_text_does_not_trigger_constructor_or_smetchik_gap():
+    from backend.app.params import build_case
+    from backend.app.pipeline import run_experts
+
+    text = "Плита перекрытия толщиной 200 мм, пролёт 4 м, бетон B25, нагрузка 3 кН/м2, площадь 100 м2. Бюджет 2 млн тенге."
+    case = build_case(text, None)
+    gaps = ai_helper.find_gaps(run_experts(case), case)
+    assert not any(g.startswith(("Конструктор", "Сметчик")) for g in gaps)
