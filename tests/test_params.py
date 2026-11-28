@@ -134,3 +134,10 @@ def test_new_topics_are_detected_without_triggering_old_ones():
     assert detect_topics(t, values(t)) == {"thermal"}
     t = "Высота потолков 2,6 м"
     assert detect_topics(t, values(t)) == {"room"}
+
+
+def test_seismic_params_from_text():
+    v = extract_from_text("Кирпичный жилой дом, 9 этажей, сейсмичность 8 баллов, высота здания 30 м.").values
+    assert v["seismicity"] == 8 and v["structure_system"] == "masonry" and v["building_height_m"] == 30
+    assert extract_from_text("Монолитный железобетонный жилой дом.").values["structure_system"] == "rc_wall_mono"
+    assert extract_from_text("Железобетонный каркас, рамно-связевый.").values["structure_system"] == "rc_braced"

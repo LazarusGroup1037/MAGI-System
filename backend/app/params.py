@@ -39,6 +39,23 @@ PARAM_META: dict[str, dict[str, str]] = {
     "wall_r": {"label": "Сопротивление теплопередаче наружной стены", "ask": "приведённое сопротивление теплопередаче наружной стены", "unit": "м²·°C/Вт"},
     "roof_r": {"label": "Сопротивление теплопередаче покрытия", "ask": "приведённое сопротивление теплопередаче покрытия", "unit": "м²·°C/Вт"},
     "floor_r": {"label": "Сопротивление теплопередаче перекрытия над неотапливаемым подвалом", "ask": "приведённое сопротивление теплопередаче перекрытия над неотапливаемым подвалом или подпольем", "unit": "м²·°C/Вт"},
+    "seismicity": {"label": "Сейсмичность площадки", "ask": "сейсмичность площадки строительства", "unit": "баллов"},
+    "structure_system": {"label": "Тип несущей системы", "ask": "тип несущей системы (каркас, стены, кладка и т.д.)", "unit": ""},
+    "building_height_m": {"label": "Высота здания", "ask": "высоту здания", "unit": "м"},
+}
+
+# Типы несущих систем по таблице 9.2 СП РК 2.03-30-2017 (ключ -> подпись).
+STRUCTURE_LABEL = {
+    "steel_braced": "металлический каркас, рамно-связевый или связевый",
+    "steel_frame": "металлический каркас, рамный",
+    "rc_braced": "железобетонный каркас, рамно-связевый или связевый",
+    "rc_frame": "железобетонный каркас, рамный",
+    "rc_flat": "железобетонный безригельный каркас",
+    "rc_wall_mono": "монолитные железобетонные стены",
+    "rc_wall_panel": "крупнопанельные или объёмно-блочные стены",
+    "complex_wall": "стены комплексной конструкции или монолитно-каменные",
+    "masonry": "стены из кирпичной (каменной) кладки",
+    "wood": "деревянные стены или деревянный рамный каркас",
 }
 
 BUILDING_LABEL = {"residential": "жилое", "public": "общественное", "industrial": "производственное"}
@@ -87,6 +104,12 @@ class Params(BaseModel):
     wall_r: float | None = Field(default=None, ge=0.05, le=20)
     roof_r: float | None = Field(default=None, ge=0.05, le=30)
     floor_r: float | None = Field(default=None, ge=0.05, le=30)
+    seismicity: int | None = Field(default=None, ge=1, le=10)
+    structure_system: Literal[
+        "steel_braced", "steel_frame", "rc_braced", "rc_frame", "rc_flat",
+        "rc_wall_mono", "rc_wall_panel", "complex_wall", "masonry", "wood",
+    ] | None = None
+    building_height_m: float | None = Field(default=None, ge=2, le=500)
 
     @field_validator("concrete_class")
     @classmethod
@@ -227,6 +250,15 @@ _RULES: list[tuple[str, list[str], str, re.Pattern[str] | None]] = [
         None,
     ),
     (
+        "building_height_m",
+        [
+            rf"высот\w*\s+(?:здани\w*|дом\w*)[^\d]{{0,15}}?{_NUM}\s*{_LEN}",
+            rf"(?:здани\w*|дом\w*)\s+высотой\s*{_NUM}\s*{_LEN}",
+        ],
+        "m",
+        None,
+    ),
+    (
         "apt_corridor_height_m",
         [rf"высот\w*\s+внутриквартирн\w*\s+(?:коридор\w*|холл\w*)[^\d]{{0,15}}?{_NUM}\s*{_LEN}"],
         "m",
@@ -244,6 +276,21 @@ _RULES: list[tuple[str, list[str], str, re.Pattern[str] | None]] = [
         "gsop",
         [r"(?:гсоп|градусо[\s-]*сут\w*)(?:\s+\w+){0,3}?[^\d]{0,15}?(?P<n>\d{1,2}\s\d{3}|\d{3,5})(?!\d)"],
         "plain",
+        None,
+    ),
+    (
+        "seismicity",
+        [
+            r"сейсмичност\w*(?:\s+\w+){0,3}?[^\d]{0,15}?(?P<n>\d{1,2})(?!\d)",
+            r"(?P<n>\d{1,2})\s*-?\s*балл\w*",
+        ],
+        "plain",
+        None,
+    ),
+    (
+        "building_height_m",
+        [rf"высот\w*\s+(?:здани\w*|дома|корпус\w*)[^\d]{{0,15}}?{_NUM}\s*{_LEN}"],
+        "m",
         None,
     ),
     (
@@ -288,6 +335,20 @@ _BUILDING = [
     ("industrial", re.compile(r"производств|цех|склад|промышлен")),
 ]
 
+# Только однозначные формулировки: «каркас» без уточнения не разбираем, тип выбирает человек.
+_STRUCTURE = [
+    ("rc_flat", re.compile(r"безригельн|безбалочн")),
+    ("rc_wall_panel", re.compile(r"крупнопанельн|объемно[\s-]*блочн|панельн\w*(?:\s+\w+){0,2}?\s+(?:дом|здани)")),
+    ("rc_wall_mono", re.compile(r"монолитн\w*(?:\s+железобетонн\w*)?(?:\s+\w+){0,2}?\s+(?:стен|здани|дом)")),
+    ("complex_wall", re.compile(r"комплексн\w*\s+конструкц|монолитно[\s-]*каменн")),
+    ("steel_braced", re.compile(r"металлическ\w*\s+каркас\w*\s+(?:рамно[\s-]*)?связев|связев\w*\s+металлическ\w*\s+каркас")),
+    ("rc_braced", re.compile(r"(?:железобетонн\w*|монолитн\w*)\s+каркас\w*,?\s+(?:рамно[\s-]*)?связев|рамно[\s-]*связев\w*\s+(?:железобетонн\w*\s+)?каркас")),
+    ("steel_frame", re.compile(r"металлическ\w*\s+каркас|стальн\w*\s+каркас")),
+    ("rc_frame", re.compile(r"(?:железобетонн\w*|монолитн\w*|сборн\w*)\s+каркас|каркасн\w*\s+(?:жилой\s+)?(?:дом|здани)")),
+    ("masonry", re.compile(r"кирпичн\w*(?:\s+\w+){0,2}?\s+(?:дом|здани|стен)|кладк|каменн\w*(?:\s+\w+){0,2}?\s+(?:дом|здани|стен)")),
+    ("wood", re.compile(r"деревянн\w*(?:\s+\w+){0,2}?\s+(?:дом|здани|стен|каркас)|бревенч|брусов\w*(?:\s+\w+){0,2}?\s+дом")),
+]
+
 _TOPIC_WORDS = {
     "stairs": re.compile(r"лестниц|марш|ступен|проступ"),
     "exit": re.compile(r"эвакуац(?!ионн\w*\s+пут)|выход|двер"),
@@ -297,6 +358,7 @@ _TOPIC_WORDS = {
     "room": re.compile(r"потолк|внутриквартирн"),
     "railing": re.compile(r"ограждени|балясин|балкон|лоджи|решетчат"),
     "thermal": re.compile(r"теплопередач|теплозащит|утеплен|теплоизоляц|гсоп|градусо"),
+    "seismic": re.compile(r"сейсм"),
 }
 _TOPIC_PARAMS = {
     "stairs": ("stair_width_m", "step_height_mm", "step_depth_mm", "stair_headroom_m"),
@@ -307,6 +369,7 @@ _TOPIC_PARAMS = {
     "room": ("ceiling_height_m", "apt_corridor_height_m"),
     "railing": ("railing_gap_m",),
     "thermal": ("gsop", "wall_r", "roof_r", "floor_r"),
+    "seismic": ("seismicity", "structure_system", "building_height_m"),
 }
 
 
@@ -405,6 +468,11 @@ def extract_from_text(text: str) -> TextExtraction:
     for kind, pattern in _BUILDING:
         if pattern.search(t):
             put("building_type", kind)
+            break
+
+    for kind, pattern in _STRUCTURE:
+        if pattern.search(t):
+            put("structure_system", kind)
             break
 
     return out

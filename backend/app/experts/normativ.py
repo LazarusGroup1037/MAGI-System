@@ -29,6 +29,7 @@ TOPIC_LABEL = {
     "room": "высота помещений",
     "railing": "ограждения",
     "thermal": "теплозащита",
+    "seismic": "сейсмостойкость",
 }
 
 
@@ -42,6 +43,14 @@ def _target(rule: dict[str, Any], p: Params) -> tuple[float | None, str | None, 
     """Требуемое значение: число из пункта или линейная формула a·x + b.
 
     Возвращает (значение, нехватающий параметр, текст формулы)."""
+    by = rule.get("by")
+    if by:
+        x = getattr(p, by["var"])
+        if x is None:
+            return None, by["var"], ""
+        value = by["values"].get(str(x))
+        label = PARAM_META[by["var"]]["label"].lower()
+        return value, None, f"значение по таблице для «{label}» {x} {PARAM_META[by['var']]['unit']}".strip()
     lin = rule.get("linear")
     if not lin:
         return rule["value"], None, ""
@@ -50,6 +59,16 @@ def _target(rule: dict[str, Any], p: Params) -> tuple[float | None, str | None, 
     if x is None:
         return None, lin["var"], formula
     return round(lin["a"] * x + lin["b"], 4), None, formula
+
+
+def _required_text(rule: dict[str, Any], target: float) -> str:
+    """Что требуется, готовая фраза: «требуется не менее 1,05 м».
+
+    Если в таблице значение 0 и задан zero_text, вместо числа даётся он («не допускается при такой сейсмичности»)."""
+    if target == 0 and rule.get("zero_text"):
+        return rule["zero_text"]
+    unit = f" {rule['unit']}" if rule.get("unit") else ""
+    return f"требуется {OP_TEXT[rule['op']]} {num(target, 3)}{unit}"
 
 
 def _applicability(entry: dict[str, Any], p: Params) -> tuple[bool, list[str]]:
@@ -61,6 +80,19 @@ def _applicability(entry: dict[str, Any], p: Params) -> tuple[bool, list[str]]:
             missing.append("building_type")
         elif p.building_type not in cond["building_type"]:
             ok = False
+    if "structure" in cond:
+        if p.structure_system is None:
+            missing.append("structure_system")
+        elif p.structure_system not in cond["structure"]:
+            ok = False
+    if "seismicity_min" in cond or "seismicity_max" in cond:
+        if p.seismicity is None:
+            missing.append("seismicity")
+        else:
+            if "seismicity_min" in cond and p.seismicity < cond["seismicity_min"]:
+                ok = False
+            if "seismicity_max" in cond and p.seismicity > cond["seismicity_max"]:
+                ok = False
     if "floors_min" in cond or "floors_max" in cond:
         if p.floors is None:
             missing.append("floors")
@@ -155,6 +187,9 @@ def check(case: Case) -> ExpertResult:
             if lacking not in partial_params:
                 partial_params.append(lacking)
             continue
+        if target is None:
+            not_applicable.append({"id": entry["id"], "title": entry["title"]})
+            continue
         level = _level(rule, actual, target)
         checks.append(
             {
@@ -171,6 +206,7 @@ def check(case: Case) -> ExpertResult:
                 "op": rule["op"],
                 "op_text": OP_TEXT[rule["op"]],
                 "value": target,
+                "required_text": _required_text(rule, target),
                 "formula": formula,
                 "result": level or "pass",
                 "verified": bool(entry.get("verified")),
@@ -187,7 +223,7 @@ def check(case: Case) -> ExpertResult:
                 ref=f"{c['doc']}, п. {c['clause']}",
                 detail=(
                     f"{c['title']}: в решении {num(c['actual'], 3)} {c['unit']}, "
-                    f"требуется {c['op_text']} {num(c['value'], 3)} {c['unit']}"
+                    f"{c['required_text']}"
                     f"{' (по формуле: ' + c['formula'] + ')' if c['formula'] else ''}. {verdict_text.capitalize()}."
                 ),
                 verified=c["verified"],
@@ -210,7 +246,7 @@ def check(case: Case) -> ExpertResult:
 
     if violations:
         parts = [
-            f"{c['label']}: {num(c['actual'], 3)} {c['unit']}, требуется {c['op_text']} {num(c['value'], 3)} {c['unit']} "
+            f"{c['label']}: {num(c['actual'], 3)} {c['unit']}, {c['required_text']} "
             f"({c['doc']}, п. {c['clause']})"
             for c in violations
         ]

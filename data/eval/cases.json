@@ -279,6 +279,39 @@
     "constructor": "skipped",
     "smetchik": "skipped"
    }
+  },
+  {
+   "id": "seismic-masonry-too-high",
+   "title": "Кирпичный дом выше, чем допускает таблица 9.2",
+   "text": "Кирпичный жилой дом, 5 этажей, сейсмичность 7 баллов.",
+   "expect": "revise",
+   "expect_experts": {
+    "normativ": "revise",
+    "constructor": "skipped",
+    "smetchik": "skipped"
+   }
+  },
+  {
+   "id": "seismic-masonry-ok",
+   "title": "Кирпичный дом в пределах таблицы 9.2",
+   "text": "Кирпичный жилой дом, 4 этажа, сейсмичность 7 баллов.",
+   "expect": "accept",
+   "expect_experts": {
+    "normativ": "accept",
+    "constructor": "skipped",
+    "smetchik": "skipped"
+   }
+  },
+  {
+   "id": "seismic-no-seismicity",
+   "title": "Сейсмичность не указана",
+   "text": "Кирпичный жилой дом, 5 этажей. Сейсмостойкость.",
+   "expect": "need_data",
+   "expect_experts": {
+    "normativ": "need_data",
+    "constructor": "skipped",
+    "smetchik": "skipped"
+   }
   }
  ]
 }

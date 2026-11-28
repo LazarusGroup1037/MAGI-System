@@ -268,3 +268,37 @@ def test_thermal_not_checked_for_non_residential():
 def test_thermal_text_does_not_trigger_the_constructor():
     c = constructor.check(case("Жилой дом. ГСОП 4000. Сопротивление теплопередаче перекрытия над неотапливаемым подвалом 3,0."))
     assert c.status == Status.SKIPPED
+
+
+# ---------------------------------------------------------------- Норматив: сейсмика (таблица 9.2, правила «по таблице»)
+
+
+def test_seismic_masonry_floors_limit_by_seismicity():
+    # по таблице: кирпичное здание — 4 эт. при 7 баллах, 3 при 8, 2 при 9
+    assert n("Кирпичный жилой дом, 4 этажа, сейсмичность 7 баллов.").status == Status.ACCEPT
+    r = n("Кирпичный жилой дом, 5 этажей, сейсмичность 7 баллов.")
+    assert r.status == Status.REVISE and "СП РК 2.03-30" in r.summary
+    assert n("Кирпичный жилой дом, 3 этажа, сейсмичность 9 баллов.").status == Status.REVISE
+
+
+def test_seismic_zero_in_table_says_not_allowed():
+    r = n("Кирпичный жилой дом, 1 этаж, сейсмичность 10 баллов.")
+    assert r.status == Status.REVISE
+    assert "не допускается при такой сейсмичности" in r.summary
+    assert "требуется не допускается" not in r.summary
+
+
+def test_seismic_height_is_optional_but_checked_when_given():
+    r = n("Железобетонный каркасный жилой дом, 6 этажей, высота здания 30 м, сейсмичность 8 баллов.")
+    assert r.status == Status.REVISE and "Высота здания" in r.summary  # по таблице при 8 баллах не более 25 м
+
+
+def test_seismic_asks_for_seismicity_and_structure_instead_of_guessing():
+    r = n("Жилой дом, 5 этажей. Сейсмостойкость.")
+    assert r.status == Status.NEED_DATA
+    assert any("сейсмичность" in m for m in r.missing_params)
+
+
+def test_seismic_not_applicable_below_7_points():
+    r = n("Кирпичный жилой дом, 9 этажей, сейсмичность 6 баллов.")
+    assert r.status == Status.SKIPPED and r.details["not_applicable"]
