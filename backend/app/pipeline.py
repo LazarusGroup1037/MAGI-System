@@ -154,7 +154,7 @@ def run_check(request: CheckRequest, service: llm.LLMService | None = None) -> C
 
     results = run_experts(case)
     if request.use_ai and case.text.strip() and svc.available("ask"):
-        gaps = ai_helper.find_gaps(results)
+        gaps = ai_helper.find_gaps(results, case)
         if gaps:
             ai.enabled = True
             try:

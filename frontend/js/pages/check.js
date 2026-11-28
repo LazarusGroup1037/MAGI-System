@@ -187,6 +187,7 @@ function expertCard(e) {
     h("ul", { class: "notchecked" }, d.not_applicable.map((u) => h("li", {}, `${u.title}: ${u.reason || "условия не подходят"}`)))));
   if (d.not_checked && d.not_checked.length) extra.push(h("details", {}, h("summary", {}, "Чего расчёт не проверяет"),
     h("ul", { class: "notchecked" }, d.not_checked.map((u) => h("li", {}, u)))));
+  if (d.needs && d.needs.length) extra.push(h("div", { class: "muted small" }, `Для точного ответа не хватает: ${d.needs.join("; ")}`));
   if (e.missing_params.length) extra.push(h("div", { class: "muted small" }, `Не хватает: ${e.missing_params.join("; ")}`));
   const main = e.evidence.filter((ev) => ev.kind !== "data");
   const refs = e.evidence.filter((ev) => ev.kind === "data");
