@@ -57,3 +57,14 @@ def test_broken_json_does_not_crash_loading(tmp_path):
     kb = KnowledgeBase(tmp_path / "data")
     assert kb.prices == []
     assert any("не удалось прочитать" in p for p in kb.problems)
+
+
+def test_validate_reports_broken_by_rule(tmp_path):
+    shutil.copytree(DATA_DIR, tmp_path / "data")
+    path = tmp_path / "data" / "normativ" / "norms_kz.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    rec = next(e for e in data["entries"] if e["id"].startswith("SPRK2.03-30-9.1.3-t92-masonry-floors"))
+    rec["rule"]["by"] = {"var": "no_such_var", "values": {"7": "много"}}
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    problems = KnowledgeBase(tmp_path / "data").problems
+    assert any(rec["id"] in p for p in problems)
