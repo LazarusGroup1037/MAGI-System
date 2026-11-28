@@ -192,3 +192,79 @@ def test_smetchik_needs_area_and_skips_without_slab():
     r = smetchik.check(case(slab_thickness_mm=200, concrete_class="B25"))
     assert r.status == Status.NEED_DATA and any("площадь" in m for m in r.missing_params)
     assert smetchik.check(case("Лестничный марш шириной 1 м.")).status == Status.SKIPPED
+
+
+# ---------------------------------------------------------------- Норматив: новые темы (СП РК 3.02-101, СН РК 2.04-07)
+
+
+def n(text, **params):
+    return normativ.check(case(text, **params))
+
+
+def test_ceiling_height_rule_is_inclusive_and_cites_clause():
+    r = n("Жилой дом, 5 этажей. Высота потолков жилых комнат 2,5 м.")
+    assert r.status == Status.REVISE and "п. 4.4.4.6" in r.summary and "СП РК 3.02-101-2012" in r.summary
+    assert n("Жилой дом, 5 этажей. Высота потолков жилых комнат 2,7 м.").status == Status.ACCEPT
+
+
+def test_optional_rules_do_not_demand_data():
+    # вопрос про потолки не должен требовать ширину выхода или марша
+    r = n("Жилой дом. Высота потолков 2,8 м.")
+    assert r.status == Status.ACCEPT and r.missing_params == []
+
+
+@pytest.mark.parametrize(
+    "text,status",
+    [
+        ("Жилой дом. Высота эвакуационного пути 1,9 м.", Status.REVISE),
+        ("Жилой дом. Высота эвакуационного пути 2 м.", Status.ACCEPT),
+        ("Жилой дом. Ширина общего коридора 1,1 м.", Status.REVISE),
+        ("Жилой дом. Ширина общего коридора 1,2 м.", Status.ACCEPT),
+        ("Жилой дом. Высота прохода по маршу 1,9 м.", Status.REVISE),
+        ("Жилой дом. Высота внутриквартирного коридора 2,0 м.", Status.REVISE),
+        ("Жилой дом. Решётчатое ограждение балкона, расстояние между балясинами 150 мм.", Status.REVISE),
+        ("Жилой дом. Решётчатое ограждение балкона, расстояние между балясинами 120 мм.", Status.ACCEPT),
+    ],
+)
+def test_new_geometry_rules(text, status):
+    assert n(text).status == status
+
+
+def test_apartment_corridor_width_is_not_taken_for_common_corridor():
+    c = case("Жилой дом. Ширина внутриквартирного коридора 0,9 м.")
+    assert c.params.corridor_width_m is None
+    assert "evac_path" not in c.topics
+
+
+# ширина стены по формуле Rтр = a × ГСОП + b (СН РК 2.04-07-2022, табл. 4, жилые здания)
+@pytest.mark.parametrize(
+    "gsop,wall,roof,floor",
+    [(2000, 2.1, 3.2, 2.8), (3000, 2.45, 3.7, 3.25), (4000, 2.8, 4.2, 3.7), (5000, 3.15, 4.7, 4.15), (6000, 3.5, 5.2, 4.6), (7000, 3.85, 5.7, 5.05)],
+)
+def test_thermal_formulas_reproduce_every_table_value(gsop, wall, roof, floor):
+    base = f"Жилой дом. ГСОП {gsop}. "
+    for word, value in (("наружной стены", wall), ("покрытия", roof), ("перекрытия над неотапливаемым подвалом", floor)):
+        assert n(base + f"Сопротивление теплопередаче {word} {str(value).replace('.', ',')}.").status == Status.ACCEPT
+        assert n(base + f"Сопротивление теплопередаче {word} {str(round(value - 0.05, 2)).replace('.', ',')}.").status == Status.REVISE
+
+
+def test_thermal_between_table_points_uses_formula():
+    # ГСОП 4500: стена 0,00035 × 4500 + 1,4 = 2,975
+    r = n("Жилой дом. ГСОП 4500. Сопротивление теплопередаче наружной стены 2,9.")
+    assert r.status == Status.REVISE and "2,975" in r.summary
+    assert "по формуле" in r.evidence[0].detail
+
+
+def test_thermal_without_gsop_asks_for_it_instead_of_guessing():
+    r = n("Жилой дом. Сопротивление теплопередаче наружной стены 3,0.")
+    assert r.status == Status.NEED_DATA and any("ГСОП" in m for m in r.missing_params)
+
+
+def test_thermal_not_checked_for_non_residential():
+    r = n("Общественное здание. ГСОП 4000. Сопротивление теплопередаче наружной стены 2,0.")
+    assert r.status == Status.SKIPPED and r.details["not_applicable"]
+
+
+def test_thermal_text_does_not_trigger_the_constructor():
+    c = constructor.check(case("Жилой дом. ГСОП 4000. Сопротивление теплопередаче перекрытия над неотапливаемым подвалом 3,0."))
+    assert c.status == Status.SKIPPED

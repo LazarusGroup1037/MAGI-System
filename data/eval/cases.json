@@ -180,6 +180,105 @@
    "expect_experts": {
     "normativ": "need_data"
    }
+  },
+  {
+   "id": "ceiling-low",
+   "title": "Потолки ниже 2,7 м (СП РК 3.02-101, п. 4.4.4.6)",
+   "text": "Жилой дом, 5 этажей. Высота потолков жилых комнат 2,5 м.",
+   "expect": "revise",
+   "expect_experts": {
+    "normativ": "revise",
+    "constructor": "skipped",
+    "smetchik": "skipped"
+   }
+  },
+  {
+   "id": "ceiling-boundary",
+   "title": "Потолки ровно 2,7 м",
+   "text": "Жилой дом, 5 этажей. Высота потолков жилых комнат 2,7 м.",
+   "expect": "accept",
+   "expect_experts": {
+    "normativ": "accept",
+    "constructor": "skipped",
+    "smetchik": "skipped"
+   }
+  },
+  {
+   "id": "thermal-wall-low",
+   "title": "Стена: R = 2,5 при ГСОП 4000, нужно 0,00035 × 4000 + 1,4 = 2,8",
+   "text": "Жилой дом. ГСОП 4000. Сопротивление теплопередаче наружной стены 2,5 м2·°C/Вт.",
+   "expect": "revise",
+   "expect_experts": {
+    "normativ": "revise",
+    "constructor": "skipped",
+    "smetchik": "skipped"
+   }
+  },
+  {
+   "id": "thermal-wall-ok",
+   "title": "Стена: R = 3,0 при ГСОП 4000 (нужно 2,8)",
+   "text": "Жилой дом. ГСОП 4000. Сопротивление теплопередаче наружной стены 3,0 м2·°C/Вт.",
+   "expect": "accept",
+   "expect_experts": {
+    "normativ": "accept",
+    "constructor": "skipped",
+    "smetchik": "skipped"
+   }
+  },
+  {
+   "id": "thermal-roof-low",
+   "title": "Покрытие: R = 4,5 при ГСОП 5000, нужно 0,0005 × 5000 + 2,2 = 4,7",
+   "text": "Жилой дом. ГСОП 5000. Сопротивление теплопередаче покрытия 4,5.",
+   "expect": "revise",
+   "expect_experts": {
+    "normativ": "revise",
+    "constructor": "skipped",
+    "smetchik": "skipped"
+   }
+  },
+  {
+   "id": "thermal-no-gsop",
+   "title": "Теплозащита без ГСОП: система просит его, а не угадывает",
+   "text": "Жилой дом. Сопротивление теплопередаче наружной стены 3,0.",
+   "expect": "need_data",
+   "expect_experts": {
+    "normativ": "need_data",
+    "constructor": "skipped",
+    "smetchik": "skipped"
+   }
+  },
+  {
+   "id": "corridor-narrow",
+   "title": "Общий коридор уже 1,2 м (п. 4.2.21)",
+   "text": "Жилой дом, 9 этажей. Ширина общего коридора 1,1 м.",
+   "expect": "revise",
+   "expect_experts": {
+    "normativ": "revise",
+    "constructor": "skipped",
+    "smetchik": "skipped"
+   }
+  },
+  {
+   "id": "railing-gap",
+   "title": "Решётка ограждения лоджии с зазором 150 мм при норме не более 120 мм",
+   "text": "Жилой дом. Решётчатое ограждение лоджии, расстояние между балясинами 0,15 м.",
+   "expect": "revise",
+   "expect_experts": {
+    "normativ": "revise",
+    "constructor": "skipped",
+    "smetchik": "skipped"
+   }
+  },
+  {
+   "id": "mixed-stairs-ok-ceiling-low",
+   "title": "Марш в норме, потолки низкие",
+   "text": "Жилой дом, 5 этажей. Лестничный марш шириной 1,2 м. Высота потолков жилых комнат 2,5 м.",
+   "expect": "revise",
+   "expect_experts": {
+    "normativ": "revise",
+    "constructor": "skipped",
+    "smetchik": "skipped"
+   }
   }
  ]
 }

@@ -29,6 +29,16 @@ PARAM_META: dict[str, dict[str, str]] = {
     "load_kn_m2": {"label": "Нагрузка без собственного веса", "ask": "нагрузку на плиту без собственного веса", "unit": "кН/м²"},
     "slab_area_m2": {"label": "Площадь плиты", "ask": "площадь плиты", "unit": "м²"},
     "budget_kzt": {"label": "Бюджет", "ask": "бюджет", "unit": "₸"},
+    "stair_headroom_m": {"label": "Высота прохода по маршу", "ask": "высоту прохода по лестничному маршу", "unit": "м"},
+    "corridor_width_m": {"label": "Ширина общего коридора", "ask": "ширину общего коридора", "unit": "м"},
+    "evac_height_m": {"label": "Высота эвакуационного пути", "ask": "высоту эвакуационного пути", "unit": "м"},
+    "ceiling_height_m": {"label": "Высота потолков жилых комнат", "ask": "высоту потолков жилых комнат", "unit": "м"},
+    "apt_corridor_height_m": {"label": "Высота внутриквартирного коридора", "ask": "высоту внутриквартирного коридора", "unit": "м"},
+    "railing_gap_m": {"label": "Зазор между элементами ограждения", "ask": "расстояние между элементами решётчатого ограждения", "unit": "м"},
+    "gsop": {"label": "Градусо-сутки отопительного периода (ГСОП)", "ask": "градусо-сутки отопительного периода (ГСОП) района", "unit": "°C·сут/год"},
+    "wall_r": {"label": "Сопротивление теплопередаче наружной стены", "ask": "приведённое сопротивление теплопередаче наружной стены", "unit": "м²·°C/Вт"},
+    "roof_r": {"label": "Сопротивление теплопередаче покрытия", "ask": "приведённое сопротивление теплопередаче покрытия", "unit": "м²·°C/Вт"},
+    "floor_r": {"label": "Сопротивление теплопередаче перекрытия над неотапливаемым подвалом", "ask": "приведённое сопротивление теплопередаче перекрытия над неотапливаемым подвалом или подпольем", "unit": "м²·°C/Вт"},
 }
 
 BUILDING_LABEL = {"residential": "жилое", "public": "общественное", "industrial": "производственное"}
@@ -67,6 +77,16 @@ class Params(BaseModel):
     load_kn_m2: float | None = Field(default=None, ge=0, le=100)
     slab_area_m2: float | None = Field(default=None, gt=0, le=100_000)
     budget_kzt: float | None = Field(default=None, gt=0, le=1e13)
+    stair_headroom_m: float | None = Field(default=None, ge=0.5, le=6)
+    corridor_width_m: float | None = Field(default=None, ge=0.3, le=6)
+    evac_height_m: float | None = Field(default=None, ge=0.5, le=10)
+    ceiling_height_m: float | None = Field(default=None, ge=1.5, le=10)
+    apt_corridor_height_m: float | None = Field(default=None, ge=1.5, le=6)
+    railing_gap_m: float | None = Field(default=None, gt=0, le=1)
+    gsop: float | None = Field(default=None, ge=0, le=20000)
+    wall_r: float | None = Field(default=None, ge=0.05, le=20)
+    roof_r: float | None = Field(default=None, ge=0.05, le=30)
+    floor_r: float | None = Field(default=None, ge=0.05, le=30)
 
     @field_validator("concrete_class")
     @classmethod
@@ -119,7 +139,7 @@ _RULES: list[tuple[str, list[str], str, re.Pattern[str] | None]] = [
             rf"{_STAIR}\s*{_SEP}\s*{_NUM}\s*{_LEN}",
         ],
         "m",
-        None,
+        re.compile(r"высот\w*\s+проход"),
     ),
     (
         "step_height_mm",
@@ -158,7 +178,7 @@ _RULES: list[tuple[str, list[str], str, re.Pattern[str] | None]] = [
             rf"эвакуац\w*\s+пут\w*[^\d]{{0,20}}?{_NUM}\s*{_LEN}",
         ],
         "m",
-        None,
+        re.compile(r"высот"),
     ),
     (
         "slab_span_m",
@@ -174,6 +194,74 @@ _RULES: list[tuple[str, list[str], str, re.Pattern[str] | None]] = [
             rf"{_SLAB}\s*{_SEP}\s*{_NUM}\s*{_MM}",
         ],
         "mm",
+        None,
+    ),
+    (
+        "stair_headroom_m",
+        [rf"высот\w*\s+проход\w*[^\d]{{0,25}}?{_NUM}\s*{_LEN}"],
+        "m",
+        None,
+    ),
+    (
+        "corridor_width_m",
+        [
+            rf"ширин\w*\s+(?:общ\w+\s+)?коридор\w*[^\d]{{0,15}}?{_NUM}\s*{_LEN}",
+            rf"коридор\w*\s+(?:\w+\s+){{0,2}}?ширин\w*[^\d]{{0,15}}?{_NUM}\s*{_LEN}",
+        ],
+        "m",
+        re.compile(r"квартир"),
+    ),
+    (
+        "evac_height_m",
+        [rf"высот\w*\s+эвакуац\w*\s+пут\w*[^\d]{{0,15}}?{_NUM}\s*{_LEN}"],
+        "m",
+        None,
+    ),
+    (
+        "ceiling_height_m",
+        [
+            rf"высот\w*\s+потолк\w*(?:\s+\w+){{0,3}}?[^\d]{{0,15}}?{_NUM}\s*{_LEN}",
+            rf"потолк\w*\s*{_SEP}\s*{_NUM}\s*{_LEN}",
+        ],
+        "m",
+        None,
+    ),
+    (
+        "apt_corridor_height_m",
+        [rf"высот\w*\s+внутриквартирн\w*\s+(?:коридор\w*|холл\w*)[^\d]{{0,15}}?{_NUM}\s*{_LEN}"],
+        "m",
+        None,
+    ),
+    (
+        "railing_gap_m",
+        [
+            rf"(?:расстояни\w*|зазор\w*|шаг\w*)\s+между\s+(?:\w+\s+){{0,2}}?(?:балясин\w*|стойк\w*|прутьям\w*|элемент\w*)(?:\s+\w+){{0,2}}?[^\d]{{0,15}}?{_NUM}\s*{_LEN}",
+        ],
+        "m",
+        None,
+    ),
+    (
+        "gsop",
+        [r"(?:гсоп|градусо[\s-]*сут\w*)(?:\s+\w+){0,3}?[^\d]{0,15}?(?P<n>\d{1,2}\s\d{3}|\d{3,5})(?!\d)"],
+        "plain",
+        None,
+    ),
+    (
+        "wall_r",
+        [rf"сопротивлени\w*\s+теплопередач\w*\s+(?:наружн\w+\s+)?стен\w*[^\d]{{0,15}}?{_NUM}(?![\d])"],
+        "plain",
+        None,
+    ),
+    (
+        "roof_r",
+        [rf"сопротивлени\w*\s+теплопередач\w*\s+(?:покрыти\w*|кровл\w*|чердачн\w+\s+перекрыти\w*)[^\d]{{0,15}}?{_NUM}(?![\d])"],
+        "plain",
+        None,
+    ),
+    (
+        "floor_r",
+        [rf"сопротивлени\w*\s+теплопередач\w*\s+перекрыти\w*\s+над\s+(?:\w+\s+){{0,2}}?(?:подвал\w*|подполь\w*)[^\d]{{0,15}}?{_NUM}(?![\d])"],
+        "plain",
         None,
     ),
 ]
@@ -202,15 +290,23 @@ _BUILDING = [
 
 _TOPIC_WORDS = {
     "stairs": re.compile(r"лестниц|марш|ступен|проступ"),
-    "exit": re.compile(r"эвакуац|выход|двер"),
-    "slab": re.compile(r"плит|перекрыт|бетон"),
+    "exit": re.compile(r"эвакуац(?!ионн\w*\s+пут)|выход|двер"),
+    "slab": re.compile(r"плит|бетон|перекрыт\w*\b(?!\s+над)"),
     "cost": re.compile(r"смет|стоимост|бюджет|цен[аыу]"),
+    "evac_path": re.compile(r"эвакуационн\w*\s+пут|(?<!квартирный )(?<!квартирного )коридор"),
+    "room": re.compile(r"потолк|внутриквартирн"),
+    "railing": re.compile(r"ограждени|балясин|балкон|лоджи|решетчат"),
+    "thermal": re.compile(r"теплопередач|теплозащит|утеплен|теплоизоляц|гсоп|градусо"),
 }
 _TOPIC_PARAMS = {
-    "stairs": ("stair_width_m", "step_height_mm", "step_depth_mm"),
+    "stairs": ("stair_width_m", "step_height_mm", "step_depth_mm", "stair_headroom_m"),
     "exit": ("exit_width_m", "evac_distance_m"),
+    "evac_path": ("corridor_width_m", "evac_height_m"),
     "slab": ("slab_span_m", "slab_thickness_mm", "concrete_class", "load_kn_m2", "slab_area_m2"),
     "cost": ("budget_kzt", "slab_area_m2"),
+    "room": ("ceiling_height_m", "apt_corridor_height_m"),
+    "railing": ("railing_gap_m",),
+    "thermal": ("gsop", "wall_r", "roof_r", "floor_r"),
 }
 
 
@@ -262,9 +358,12 @@ def extract_from_text(text: str) -> TextExtraction:
             for pattern in patterns:
                 m = pattern.search(clause)
                 if m:
-                    value = _f(m.group("n"))
-                    unit = m.group("u")
-                    put(name, _meters(value, unit) if conv == "m" else _millimeters(value, unit))
+                    value = _f(re.sub(r"\s+", "", m.group("n")))
+                    unit = m.groupdict().get("u")
+                    if conv == "plain":
+                        put(name, value)
+                    else:
+                        put(name, _meters(value, unit) if conv == "m" else _millimeters(value, unit))
                     break
 
         m = _LOAD_RE.search(clause)
