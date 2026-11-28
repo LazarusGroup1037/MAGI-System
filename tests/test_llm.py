@@ -148,3 +148,22 @@ def test_explain_rejects_invented_numbers_and_strips_markdown():
     bad = Fake(anthropic={"content": [{"type": "text", "text": "Прогиб 99 мм."}]})
     with pytest.raises(ValueError):
         llm.explain(service({"ANTHROPIC_API_KEY": "k"}, bad), facts)
+
+
+def test_same_provider_chain_falls_back_to_next_model():
+    # у каждой модели свой лимит: сбои первой не должны отключать вторую того же провайдера
+    env = {"GEMINI_API_KEY": "k", "MAGI_CHAIN_ASK": "gemini:best,gemini:backup"}
+    fake = Fake(**{"models/best:": LLMError("HTTP 503", True), "models/backup:": GEMINI_OK})
+    svc = service(env, fake)
+    for _ in range(3):  # у первой модели набирается больше порога ошибок
+        res = svc.complete("ask", "s", "p")
+        assert res.text == "ответ G" and res.model.model == "backup"
+    assert any("models/best:" in c for c in fake.calls)
+
+
+def test_quota_error_429_goes_to_next_model_without_retry():
+    env = {"GEMINI_API_KEY": "k", "MAGI_CHAIN_ASK": "gemini:best,gemini:backup"}
+    err = LLMError("HTTP 429", retryable=False)
+    fake = Fake(**{"models/best:": err, "models/backup:": GEMINI_OK})
+    res = service(env, fake).complete("ask", "s", "p")
+    assert res.model.model == "backup" and sum("models/best:" in c for c in fake.calls) == 1

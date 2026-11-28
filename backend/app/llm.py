@@ -88,7 +88,8 @@ def default_http_post(url: str, headers: dict[str, str], body: dict[str, Any], t
         with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 (https, фиксированные хосты)
             return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
-        raise LLMError(f"HTTP {exc.code}", retryable=exc.code in (408, 409, 429) or exc.code >= 500) from None
+        # 429: лимит модели исчерпан, повтор той же модели бесполезен, берём следующую в цепочке
+        raise LLMError(f"HTTP {exc.code}", retryable=exc.code in (408, 409) or exc.code >= 500) from None
     except (urllib.error.URLError, TimeoutError, OSError):
         raise LLMError("сеть или таймаут", retryable=True) from None
     except (json.JSONDecodeError, UnicodeDecodeError):
@@ -150,10 +151,12 @@ class LLMService:
         except ValueError:
             return 500
 
-    def _breaker_open(self, provider: str) -> bool:
+    def _breaker_open(self, ref: ModelRef) -> bool:
+        """Предохранитель отдельно для каждой модели: у разных моделей одного провайдера свои лимиты."""
         now = self._clock()
-        recent = [t for t in self._fails.get(provider, []) if now - t < BREAKER_WINDOW_SEC]
-        self._fails[provider] = recent
+        key = str(ref)
+        recent = [t for t in self._fails.get(key, []) if now - t < BREAKER_WINDOW_SEC]
+        self._fails[key] = recent
         return len(recent) >= BREAKER_FAILS
 
     def status(self) -> dict[str, Any]:
@@ -166,7 +169,7 @@ class LLMService:
                         "title": PROVIDER_TITLE[ref.provider],
                         "model": ref.model,
                         "configured": bool(self.key(ref.provider)),
-                        "breaker_open": self._breaker_open(ref.provider),
+                        "breaker_open": self._breaker_open(ref),
                     }
                     for ref in self.chain(role)
                 ]
@@ -205,9 +208,9 @@ class LLMService:
                 raise LLMUnavailable("суточный лимит обращений к ИИ исчерпан")
             self._calls += 1
 
-    def _record_fail(self, provider: str) -> None:
+    def _record_fail(self, ref: ModelRef) -> None:
         with self._lock:
-            self._fails.setdefault(provider, []).append(self._clock())
+            self._fails.setdefault(str(ref), []).append(self._clock())
 
     def complete(self, role: str, system: str, prompt: str, max_tokens: int = 700) -> LLMResult:
         attempts: list[str] = []
@@ -216,7 +219,7 @@ class LLMService:
                 attempts.append(f"{ref}: нет ключа")
                 continue
             with self._lock:
-                blocked = self._breaker_open(ref.provider)
+                blocked = self._breaker_open(ref)
             if blocked:
                 attempts.append(f"{ref}: временно отключён после ошибок")
                 continue
@@ -227,7 +230,7 @@ class LLMService:
                     return LLMResult(text=text, model=ref, attempts=attempts)
                 except LLMError as exc:
                     attempts.append(f"{ref}: {exc}")
-                    self._record_fail(ref.provider)
+                    self._record_fail(ref)
                     log.warning("ИИ-вызов %s не удался: %s", ref, exc)
                     if not exc.retryable:
                         break
