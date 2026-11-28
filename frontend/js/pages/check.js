@@ -21,6 +21,11 @@ const FIELDS = [
   ["slab_span_m", "Пролёт плиты, м", "num"], ["slab_thickness_mm", "Толщина плиты, мм", "num"],
   ["concrete_class", "Класс бетона (B25, C25/30)", "text"], ["load_kn_m2", "Нагрузка без собств. веса, кН/м²", "num"],
   ["slab_area_m2", "Площадь плиты, м²", "num"], ["budget_kzt", "Бюджет, ₸", "num"],
+  ["stair_headroom_m", "Высота прохода по маршу, м", "num"], ["corridor_width_m", "Ширина общего коридора, м", "num"],
+  ["evac_height_m", "Высота эвакуационного пути, м", "num"], ["ceiling_height_m", "Высота потолков жилых комнат, м", "num"],
+  ["apt_corridor_height_m", "Высота внутриквартирного коридора, м", "num"], ["railing_gap_m", "Зазор между элементами ограждения, м", "num"],
+  ["gsop", "ГСОП, °C·сут/год", "num"], ["wall_r", "R наружной стены, м²·°C/Вт", "num"],
+  ["roof_r", "R покрытия, м²·°C/Вт", "num"], ["floor_r", "R перекрытия над подвалом, м²·°C/Вт", "num"],
 ];
 
 export async function render(root, state) {
