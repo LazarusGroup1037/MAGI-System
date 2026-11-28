@@ -226,3 +226,43 @@ def test_total_time_budget_stops_slow_chain(monkeypatch):
     with pytest.raises(LLMUnavailable) as exc:
         svc.complete("ask", "s", "p")
     assert len(calls) == 2 and "лимит времени" in str(exc.value)
+
+
+def test_overloaded_model_is_skipped_at_once_and_remembered():
+    now = [0.0]
+    calls = []
+
+    def post(url, headers, body, timeout):
+        calls.append(url)
+        if "models/best:" in url:
+            raise LLMError("HTTP 503", overloaded=True)
+        return GEMINI_OK
+
+    env = {"GEMINI_API_KEY": "k", "MAGI_CHAIN_ASK": "gemini:best,gemini:backup"}
+    svc = LLMService(env=env, http_post=post, clock=lambda: now[0], sleep=lambda s: None)
+    assert svc.complete("ask", "s", "p").model.model == "backup"
+    assert sum("models/best:" in c for c in calls) == 1  # без повтора той же модели
+    calls.clear()
+    svc.complete("ask", "s", "p")
+    assert not any("models/best:" in c for c in calls)  # 90 секунд перегруженную модель не трогаем
+    now[0] = llm.OVERLOAD_COOLDOWN_SEC + 1
+    calls.clear()
+    svc.complete("ask", "s", "p")
+    assert any("models/best:" in c for c in calls)
+
+
+def test_http_503_and_timeout_are_marked_overloaded():
+    import io
+    import urllib.error
+
+    def boom(*a, **k):
+        raise urllib.error.HTTPError("u", 503, "x", {}, io.BytesIO(b""))
+
+    real = llm.urllib.request.urlopen
+    llm.urllib.request.urlopen = boom
+    try:
+        with pytest.raises(LLMError) as exc:
+            llm.default_http_post("https://x", {}, {}, 1)
+    finally:
+        llm.urllib.request.urlopen = real
+    assert exc.value.overloaded and not exc.value.retryable
