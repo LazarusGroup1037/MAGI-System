@@ -125,7 +125,7 @@ def check(case: Case) -> ExpertResult:
                 "в базе нет надёжного значения предельного прогиба, расчёт не запущен."
             ),
             missing_params=[f"пролёт плиты не более {num(float(table['max_span_m']))} м (для больших пролётов в базе нет предельного прогиба)"],
-            details={"not_checked": NOT_CHECKED},
+            details={"not_checked": NOT_CHECKED, "ai_gap": True},
         )
     n_limit = limit_ratio(span, table["points"])
     warn = float(_const(kb, "warn_ratio")["value"])

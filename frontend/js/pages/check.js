@@ -148,7 +148,7 @@ export function resultView(resp, body) {
   for (const n of resp.notices) wrap.append(h("div", { class: "notice", role: "note" }, n));
   for (const n of resp.ai.notes) wrap.append(h("div", { class: "notice" }, n));
 
-  wrap.append(h("div", { class: "grid cols-3" }, resp.experts.map(expertCard)));
+  wrap.append(h("div", { class: resp.experts.length > 3 ? "grid cols-2" : "grid cols-3" }, resp.experts.map(expertCard)));
 
   const con = resp.experts.find((e) => e.expert === "constructor");
   if (con && con.details && con.details.result) wrap.append(constructorBlock(con));
@@ -194,6 +194,7 @@ function expertCard(e) {
   return h("article", { class: "sheet expert" },
     h("header", {}, h("div", {}, h("h3", {}, meta.name), h("div", { class: "role" }, meta.role)), badge(e.status)),
     h("p", { class: "summary" }, e.summary),
+    e.expert === "ai_expert" ? h("p", { class: "muted small" }, "Ответ ИИ из его знаний, а не из базы норм. Он не проверен: сверьте требования и ссылки с первоисточником.") : null,
     main.length ? h("ul", { class: "evidence" }, main.map(evItem)) : null,
     refs.length ? h("details", {}, h("summary", {}, `Использованные справочные данные (${refs.length})`), h("ul", { class: "evidence", style: "margin-top:8px" }, refs.map(evItem))) : null,
     extra);

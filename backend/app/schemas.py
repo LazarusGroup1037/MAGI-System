@@ -16,11 +16,13 @@ from .params import Params
 NORMATIV = "normativ"
 CONSTRUCTOR = "constructor"
 SMETCHIK = "smetchik"
+AI_EXPERT = "ai_expert"  # ИИ-помощник: закрывает пробелы в базах, ответ помечен как непроверенный
 
 EXPERT_LABEL = {
     NORMATIV: "Норматив",
     CONSTRUCTOR: "Конструктор",
     SMETCHIK: "Сметчик",
+    AI_EXPERT: "ИИ-помощник",
 }
 
 
@@ -55,7 +57,7 @@ class Verdict(str, Enum):
 class Evidence(BaseModel):
     """Доказательство вывода: пункт нормы, расчёт, значение из базы или строка прайса."""
 
-    kind: str = Field(description="norm | calculation | data | price")
+    kind: str = Field(description="norm | calculation | data | price | ai")
     ref: str = Field(description="Документ и пункт, формула, название данных или поставщик")
     detail: str = ""
     verified: bool | None = None

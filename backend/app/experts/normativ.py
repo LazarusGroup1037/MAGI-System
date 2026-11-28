@@ -135,7 +135,7 @@ def check(case: Case) -> ExpertResult:
                 expert=NORMATIV,
                 status=Status.SKIPPED,
                 summary="В описании нет элементов, для которых в базе есть нормы.",
-                details={"related": related},
+                details={"related": related, "ai_gap": True},
             )
         return ExpertResult(
             expert=NORMATIV,
@@ -145,7 +145,7 @@ def check(case: Case) -> ExpertResult:
                 + ", ".join(TOPIC_LABEL.get(t, t) for t in supported)
                 + ")."
             ),
-            details={"related": related, "supported_topics": supported},
+            details={"related": related, "supported_topics": supported, "ai_gap": True},
         )
 
     checks: list[dict[str, Any]] = []
