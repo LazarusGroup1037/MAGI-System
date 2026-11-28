@@ -148,7 +148,7 @@ export function resultView(resp, body) {
   for (const n of resp.notices) wrap.append(h("div", { class: "notice", role: "note" }, n));
   for (const n of resp.ai.notes) wrap.append(h("div", { class: "notice" }, n));
 
-  wrap.append(h("div", { class: "grid cols-3" }, resp.experts.map(expertCard)));
+  wrap.append(h("div", { class: resp.experts.length > 3 ? "grid cols-2" : "grid cols-3" }, resp.experts.map(expertCard)));
 
   const con = resp.experts.find((e) => e.expert === "constructor");
   if (con && con.details && con.details.result) wrap.append(constructorBlock(con));
@@ -187,6 +187,7 @@ function expertCard(e) {
     h("ul", { class: "notchecked" }, d.not_applicable.map((u) => h("li", {}, `${u.title}: ${u.reason || "условия не подходят"}`)))));
   if (d.not_checked && d.not_checked.length) extra.push(h("details", {}, h("summary", {}, "Чего расчёт не проверяет"),
     h("ul", { class: "notchecked" }, d.not_checked.map((u) => h("li", {}, u)))));
+  if (d.needs && d.needs.length) extra.push(h("div", { class: "muted small" }, `Для точного ответа не хватает: ${d.needs.join("; ")}`));
   if (e.missing_params.length) extra.push(h("div", { class: "muted small" }, `Не хватает: ${e.missing_params.join("; ")}`));
   const main = e.evidence.filter((ev) => ev.kind !== "data");
   const refs = e.evidence.filter((ev) => ev.kind === "data");
@@ -194,6 +195,7 @@ function expertCard(e) {
   return h("article", { class: "sheet expert" },
     h("header", {}, h("div", {}, h("h3", {}, meta.name), h("div", { class: "role" }, meta.role)), badge(e.status)),
     h("p", { class: "summary" }, e.summary),
+    e.expert === "ai_expert" ? h("p", { class: "muted small" }, "Ответ ИИ из его знаний, а не из базы норм. Он не проверен: сверьте требования и ссылки с первоисточником.") : null,
     main.length ? h("ul", { class: "evidence" }, main.map(evItem)) : null,
     refs.length ? h("details", {}, h("summary", {}, `Использованные справочные данные (${refs.length})`), h("ul", { class: "evidence", style: "margin-top:8px" }, refs.map(evItem))) : null,
     extra);

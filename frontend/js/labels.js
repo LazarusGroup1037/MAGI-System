@@ -2,6 +2,7 @@ export const EXPERT = {
   normativ: { name: "Норматив", role: "Сверяет решение с пунктами норм" },
   constructor: { name: "Конструктор", role: "Считает прогиб плиты кодом" },
   smetchik: { name: "Сметчик", role: "Считает стоимость по прайсам" },
+  ai_expert: { name: "ИИ-помощник", role: "Закрывает пробелы, которых нет в базе" },
 };
 export const STATUS = {
   accept: "Принять", revise: "Доработать", reject: "Отклонить",
@@ -20,4 +21,4 @@ export const VERDICT_NOTE = {
   inconclusive: "Эксперт по безопасности не ответил",
 };
 export const SOURCE = { form: "из формы", text: "из текста", ai: "извлёк ИИ" };
-export const KIND = { norm: "Норма", calculation: "Расчёт", price: "Прайс", data: "Справочные данные" };
+export const KIND = { norm: "Норма", calculation: "Расчёт", price: "Прайс", ai: "Ответ ИИ", data: "Справочные данные" };
