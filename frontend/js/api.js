@@ -2,10 +2,16 @@ export class ApiError extends Error {}
 
 async function request(path, options) {
   let res;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 90000);
   try {
-    res = await fetch(path, options);
-  } catch {
-    throw new ApiError("Нет связи с сервером. Проверьте интернет и повторите.");
+    res = await fetch(path, { ...options, signal: ctrl.signal });
+  } catch (e) {
+    throw new ApiError(e && e.name === "AbortError"
+      ? "Сервер отвечает слишком долго (возможно, он просыпался). Повторите через минуту."
+      : "Нет связи с сервером. Проверьте интернет и повторите.");
+  } finally {
+    clearTimeout(timer);
   }
   let data = null;
   try {

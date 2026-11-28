@@ -209,3 +209,20 @@ def test_keys_never_appear_in_error_text():
     with pytest.raises(LLMUnavailable) as exc:
         svc.complete("ask", "s", "p")
     assert "secret" not in str(exc.value) and "ключ 2" in str(exc.value)
+
+
+def test_total_time_budget_stops_slow_chain(monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(llm.time, "monotonic", lambda: now[0])
+    calls = []
+
+    def slow(url, headers, body, timeout):
+        calls.append(url)
+        now[0] += 10.0  # каждый вызов «висит» 10 секунд и падает
+        raise LLMError("сеть или таймаут", retryable=True)
+
+    env = {"GEMINI_API_KEYS": "a,b", "MAGI_CHAIN_ASK": "gemini:m1,gemini:m2,gemini:m3", "MAGI_LLM_BUDGET_SEC": "15"}
+    svc = LLMService(env=env, http_post=slow, sleep=lambda s: None)
+    with pytest.raises(LLMUnavailable) as exc:
+        svc.complete("ask", "s", "p")
+    assert len(calls) == 2 and "лимит времени" in str(exc.value)

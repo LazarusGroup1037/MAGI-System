@@ -17,6 +17,7 @@
     MAGI_CHAIN_EXTRACT / MAGI_CHAIN_EXPLAIN / MAGI_CHAIN_ASK        цепочки вручную,
         например: anthropic:claude-sonnet-5-5,openai:<модель>,gemini:<модель>
     MAGI_LLM_DAILY_CAP   максимум обращений к ИИ в сутки (по умолчанию 500)
+    MAGI_LLM_BUDGET_SEC  общий предел времени одного обращения к ИИ вместе с запасными моделями (по умолчанию 15 с)
 """
 
 from __future__ import annotations
@@ -116,7 +117,7 @@ class LLMService:
         http_post: HttpPost | None = None,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
-        timeout: float = 25.0,
+        timeout: float = 12.0,
     ) -> None:
         self._env = env if env is not None else os.environ
         self._post = http_post or default_http_post
@@ -234,9 +235,19 @@ class LLMService:
             if quota:
                 self._cooldown[slot] = self._clock() + QUOTA_COOLDOWN_SEC
 
+    def budget(self) -> float:
+        try:
+            return max(3.0, float(self._env.get("MAGI_LLM_BUDGET_SEC") or 15))
+        except ValueError:
+            return 15.0
+
     def complete(self, role: str, system: str, prompt: str, max_tokens: int = 700) -> LLMResult:
-        """Идёт по цепочке моделей; у каждой модели перебирает ключи (если их несколько)."""
+        """Идёт по цепочке моделей; у каждой модели перебирает ключи (если их несколько).
+
+        На весь вызов отведён общий бюджет времени: если ИИ тормозит, сайт не висит минутами,
+        а отвечает по правилам кода."""
         attempts: list[str] = []
+        deadline = time.monotonic() + self.budget()
         for ref in self.chain(role):
             keys = self.keys(ref.provider)
             if not keys:
@@ -250,6 +261,9 @@ class LLMService:
                     attempts.append(f"{label}: временно отключён после ошибок или лимита")
                     continue
                 for attempt in range(2):
+                    if time.monotonic() >= deadline:
+                        attempts.append("общий лимит времени ИИ исчерпан")
+                        raise LLMUnavailable("; ".join(attempts))
                     self._reserve_call()
                     try:
                         text = self._call(ref, system, prompt, max_tokens, key)
