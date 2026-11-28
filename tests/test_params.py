@@ -109,3 +109,35 @@ def test_sanitize_ai_drops_unknown_and_invalid():
     )
     assert clean == {"floors": 5, "concrete_class": "B25"}
     assert len(warnings) == 1
+
+
+def test_new_geometry_params():
+    v = values(
+        "Жилой дом. Высота потолков жилых комнат 2,5 м. Высота внутриквартирного коридора 2,0 м. "
+        "Ширина общего коридора 1,1 м. Высота эвакуационного пути 1,9 м. Высота прохода по маршу 1,95 м. "
+        "Расстояние между балясинами 150 мм"
+    )
+    assert v["ceiling_height_m"] == 2.5 and v["apt_corridor_height_m"] == 2.0
+    assert v["corridor_width_m"] == 1.1 and v["evac_height_m"] == 1.9
+    assert v["stair_headroom_m"] == 1.95 and v["railing_gap_m"] == 0.15
+    # высота пути и высота прохода не должны превращаться в длину пути и ширину марша
+    assert "evac_distance_m" not in v and "stair_width_m" not in v
+
+
+def test_thermal_params_with_spaced_gsop():
+    v = values("ГСОП 4 500. Сопротивление теплопередаче наружной стены 2,8 м2·°C/Вт. Сопротивление теплопередаче покрытия 4,2")
+    assert v["gsop"] == 4500 and v["wall_r"] == 2.8 and v["roof_r"] == 4.2
+
+
+def test_new_topics_are_detected_without_triggering_old_ones():
+    t = "Жилой дом. ГСОП 4000. Сопротивление теплопередаче перекрытия над неотапливаемым подвалом 3,0"
+    assert detect_topics(t, values(t)) == {"thermal"}
+    t = "Высота потолков 2,6 м"
+    assert detect_topics(t, values(t)) == {"room"}
+
+
+def test_seismic_params_from_text():
+    v = extract_from_text("Кирпичный жилой дом, 9 этажей, сейсмичность 8 баллов, высота здания 30 м.").values
+    assert v["seismicity"] == 8 and v["structure_system"] == "masonry" and v["building_height_m"] == 30
+    assert extract_from_text("Монолитный железобетонный жилой дом.").values["structure_system"] == "rc_wall_mono"
+    assert extract_from_text("Железобетонный каркас, рамно-связевый.").values["structure_system"] == "rc_braced"

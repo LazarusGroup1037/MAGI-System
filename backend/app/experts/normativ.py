@@ -4,7 +4,8 @@
 правило: параметр, сравнение, значение и порог «отклонить».
 
 Что делает эксперт:
-- выбирает пункты по темам, которые есть в описании (лестницы, эвакуация, плиты);
+- выбирает пункты по темам, которые есть в описании; темы берутся из базы: тема
+  поддерживается, если в ней есть хотя бы один пункт с машинным правилом;
 - сравнивает параметры решения с правилами и ссылается на конкретный пункт;
 - если параметра нет, не додумывает, а просит его;
 - если пункт не применим (этажность, тип здания), так и пишет.
@@ -20,7 +21,54 @@ from ..knowledge import get_kb
 from ..params import PARAM_META, Case, Params, ask_text
 from ..schemas import NORMATIV, Evidence, ExpertResult, Status
 
-SUPPORTED_TOPICS = ("stairs", "exit", "slab")
+TOPIC_LABEL = {
+    "stairs": "лестницы",
+    "exit": "эвакуационные выходы",
+    "evac_path": "пути эвакуации и коридоры",
+    "slab": "плиты перекрытия",
+    "room": "высота помещений",
+    "railing": "ограждения",
+    "thermal": "теплозащита",
+    "seismic": "сейсмостойкость",
+}
+
+
+def supported_topics() -> list[str]:
+    """Темы, по которым в базе есть хотя бы одно машинное правило."""
+    found = {e["topic"] for e in get_kb().norms if e.get("rule") and e.get("topic")}
+    return sorted(found)
+
+
+def _target(rule: dict[str, Any], p: Params) -> tuple[float | None, str | None, str]:
+    """Требуемое значение: число из пункта или линейная формула a·x + b.
+
+    Возвращает (значение, нехватающий параметр, текст формулы)."""
+    by = rule.get("by")
+    if by:
+        x = getattr(p, by["var"])
+        if x is None:
+            return None, by["var"], ""
+        value = by["values"].get(str(x))
+        label = PARAM_META[by["var"]]["label"].lower()
+        return value, None, f"значение по таблице для «{label}» {x} {PARAM_META[by['var']]['unit']}".strip()
+    lin = rule.get("linear")
+    if not lin:
+        return rule["value"], None, ""
+    x = getattr(p, lin["var"])
+    formula = f"{num(lin['a'], 6)} × {PARAM_META[lin['var']]['label'].split(' (')[0]} + {num(lin['b'], 6)}"
+    if x is None:
+        return None, lin["var"], formula
+    return round(lin["a"] * x + lin["b"], 4), None, formula
+
+
+def _required_text(rule: dict[str, Any], target: float) -> str:
+    """Что требуется, готовая фраза: «требуется не менее 1,05 м».
+
+    Если в таблице значение 0 и задан zero_text, вместо числа даётся он («не допускается при такой сейсмичности»)."""
+    if target == 0 and rule.get("zero_text"):
+        return rule["zero_text"]
+    unit = f" {rule['unit']}" if rule.get("unit") else ""
+    return f"требуется {OP_TEXT[rule['op']]} {num(target, 3)}{unit}"
 
 
 def _applicability(entry: dict[str, Any], p: Params) -> tuple[bool, list[str]]:
@@ -32,6 +80,19 @@ def _applicability(entry: dict[str, Any], p: Params) -> tuple[bool, list[str]]:
             missing.append("building_type")
         elif p.building_type not in cond["building_type"]:
             ok = False
+    if "structure" in cond:
+        if p.structure_system is None:
+            missing.append("structure_system")
+        elif p.structure_system not in cond["structure"]:
+            ok = False
+    if "seismicity_min" in cond or "seismicity_max" in cond:
+        if p.seismicity is None:
+            missing.append("seismicity")
+        else:
+            if "seismicity_min" in cond and p.seismicity < cond["seismicity_min"]:
+                ok = False
+            if "seismicity_max" in cond and p.seismicity > cond["seismicity_max"]:
+                ok = False
     if "floors_min" in cond or "floors_max" in cond:
         if p.floors is None:
             missing.append("floors")
@@ -43,8 +104,8 @@ def _applicability(entry: dict[str, Any], p: Params) -> tuple[bool, list[str]]:
     return ok, missing
 
 
-def _level(rule: dict[str, Any], actual: float) -> str | None:
-    if compare(actual, rule["op"], rule["value"]):
+def _level(rule: dict[str, Any], actual: float, target: float) -> str | None:
+    if compare(actual, rule["op"], target):
         return None
     beyond = rule.get("reject_beyond")
     if beyond is not None:
@@ -58,7 +119,8 @@ def _level(rule: dict[str, Any], actual: float) -> str | None:
 def check(case: Case) -> ExpertResult:
     kb = get_kb()
     p = case.params
-    topics = [t for t in SUPPORTED_TOPICS if t in case.topics]
+    supported = supported_topics()
+    topics = [t for t in supported if t in case.topics]
 
     related = []
     if case.text.strip():
@@ -78,14 +140,20 @@ def check(case: Case) -> ExpertResult:
         return ExpertResult(
             expert=NORMATIV,
             status=Status.NEED_DATA,
-            summary="Не удалось понять, что проверять: в описании нет лестницы, эвакуационного выхода или плиты.",
-            details={"related": related, "supported_topics": list(SUPPORTED_TOPICS)},
+            summary=(
+                "Не удалось понять, что проверять: в описании нет элементов, для которых есть нормы ("
+                + ", ".join(TOPIC_LABEL.get(t, t) for t in supported)
+                + ")."
+            ),
+            details={"related": related, "supported_topics": supported},
         )
 
     checks: list[dict[str, Any]] = []
     unchecked: list[dict[str, str]] = []
     not_applicable: list[dict[str, str]] = []
     missing: list[str] = []
+    # недостающие параметры тех пунктов, где само проверяемое значение пользователь уже указал
+    partial_params: list[str] = []
 
     def need(name: str, required: bool, entry: dict[str, Any]) -> None:
         if required:
@@ -103,6 +171,8 @@ def check(case: Case) -> ExpertResult:
         if cond_missing:
             for name in cond_missing:
                 need(name, required, entry)
+                if getattr(p, rule["param"]) is not None and name not in partial_params:
+                    partial_params.append(name)
             continue
         if not applicable:
             not_applicable.append({"id": entry["id"], "title": entry["title"]})
@@ -111,7 +181,16 @@ def check(case: Case) -> ExpertResult:
         if actual is None:
             need(rule["param"], required, entry)
             continue
-        level = _level(rule, actual)
+        target, lacking, formula = _target(rule, p)
+        if lacking:
+            need(lacking, required, entry)
+            if lacking not in partial_params:
+                partial_params.append(lacking)
+            continue
+        if target is None:
+            not_applicable.append({"id": entry["id"], "title": entry["title"]})
+            continue
+        level = _level(rule, actual, target)
         checks.append(
             {
                 "id": entry["id"],
@@ -126,7 +205,9 @@ def check(case: Case) -> ExpertResult:
                 "actual": actual,
                 "op": rule["op"],
                 "op_text": OP_TEXT[rule["op"]],
-                "value": rule["value"],
+                "value": target,
+                "required_text": _required_text(rule, target),
+                "formula": formula,
                 "result": level or "pass",
                 "verified": bool(entry.get("verified")),
                 "demo": bool(entry.get("demo")),
@@ -141,8 +222,9 @@ def check(case: Case) -> ExpertResult:
                 kind="norm",
                 ref=f"{c['doc']}, п. {c['clause']}",
                 detail=(
-                    f"{c['title']}: в решении {num(c['actual'])} {c['unit']}, "
-                    f"требуется {c['op_text']} {num(c['value'])} {c['unit']}. {verdict_text.capitalize()}."
+                    f"{c['title']}: в решении {num(c['actual'], 3)} {c['unit']}, "
+                    f"{c['required_text']}"
+                    f"{' (по формуле: ' + c['formula'] + ')' if c['formula'] else ''}. {verdict_text.capitalize()}."
                 ),
                 verified=c["verified"],
                 demo=c["demo"],
@@ -164,7 +246,7 @@ def check(case: Case) -> ExpertResult:
 
     if violations:
         parts = [
-            f"{c['label']}: {num(c['actual'])} {c['unit']}, требуется {c['op_text']} {num(c['value'])} {c['unit']} "
+            f"{c['label']}: {num(c['actual'], 3)} {c['unit']}, {c['required_text']} "
             f"({c['doc']}, п. {c['clause']})"
             for c in violations
         ]
@@ -173,6 +255,10 @@ def check(case: Case) -> ExpertResult:
     elif missing:
         status = Status.NEED_DATA
         summary = "Для проверки по нормам не хватает данных."
+    elif not checks and partial_params and not not_applicable:
+        status = Status.NEED_DATA
+        summary = "Для проверки по нормам не хватает данных."
+        missing_asks = [ask_text(n) for n in partial_params]
     elif checks:
         status = Status.ACCEPT
         summary = f"Проверено пунктов: {len(checks)}, нарушений нет."

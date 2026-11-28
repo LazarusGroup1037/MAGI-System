@@ -23,7 +23,7 @@ def test_tokenize_stems_russian_forms_together():
 
 def test_search_finds_the_right_clause():
     kb = get_kb()
-    assert kb.search("ширина лестничного марша")[0]["id"] == "SNIP31-8.2-t81"
+    assert kb.search("ширина лестничного марша")[0]["id"] == "SPRK3.02-101-4.4.3.6-t6"
     assert kb.search("предельный прогиб плиты")[0]["id"] == "SNIP2.01.07-10.7-t19"
     assert kb.search("ширина эвакуационного выхода")[0]["id"].startswith("SP1-4.2.19")
 
@@ -42,7 +42,7 @@ def test_validate_reports_broken_rules(tmp_path):
     path = tmp_path / "data" / "normativ" / "norms_ru.json"
     data = json.loads(path.read_text(encoding="utf-8"))
     data["entries"][0]["rule"]["op"] = "≈"
-    data["entries"][3]["rule"]["param"] = "no_such_param"
+    data["entries"][4]["rule"] = {"param": "no_such_param", "op": ">=", "value": 1}
     data["entries"][1]["id"] = data["entries"][2]["id"]
     path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     problems = KnowledgeBase(tmp_path / "data").problems
@@ -57,3 +57,14 @@ def test_broken_json_does_not_crash_loading(tmp_path):
     kb = KnowledgeBase(tmp_path / "data")
     assert kb.prices == []
     assert any("не удалось прочитать" in p for p in kb.problems)
+
+
+def test_validate_reports_broken_by_rule(tmp_path):
+    shutil.copytree(DATA_DIR, tmp_path / "data")
+    path = tmp_path / "data" / "normativ" / "norms_kz.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    rec = next(e for e in data["entries"] if e["id"].startswith("SPRK2.03-30-9.1.3-t92-masonry-floors"))
+    rec["rule"]["by"] = {"var": "no_such_var", "values": {"7": "много"}}
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    problems = KnowledgeBase(tmp_path / "data").problems
+    assert any(rec["id"] in p for p in problems)

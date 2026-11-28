@@ -21,6 +21,13 @@ const FIELDS = [
   ["slab_span_m", "Пролёт плиты, м", "num"], ["slab_thickness_mm", "Толщина плиты, мм", "num"],
   ["concrete_class", "Класс бетона (B25, C25/30)", "text"], ["load_kn_m2", "Нагрузка без собств. веса, кН/м²", "num"],
   ["slab_area_m2", "Площадь плиты, м²", "num"], ["budget_kzt", "Бюджет, ₸", "num"],
+  ["stair_headroom_m", "Высота прохода по маршу, м", "num"], ["corridor_width_m", "Ширина общего коридора, м", "num"],
+  ["evac_height_m", "Высота эвакуационного пути, м", "num"], ["ceiling_height_m", "Высота потолков жилых комнат, м", "num"],
+  ["apt_corridor_height_m", "Высота внутриквартирного коридора, м", "num"], ["railing_gap_m", "Зазор между элементами ограждения, м", "num"],
+  ["gsop", "ГСОП, °C·сут/год", "num"], ["wall_r", "R наружной стены, м²·°C/Вт", "num"],
+  ["roof_r", "R покрытия, м²·°C/Вт", "num"], ["floor_r", "R перекрытия над подвалом, м²·°C/Вт", "num"],
+  ["seismicity", "Сейсмичность площадки, баллов", "int"], ["building_height_m", "Высота здания, м", "num"],
+  ["structure_system", "Тип несущей системы", "select", [["", "не указан"], ["steel_braced", "металлический каркас, рамно-связевый или связевый"], ["steel_frame", "металлический каркас, рамный"], ["rc_braced", "железобетонный каркас, рамно-связевый или связевый"], ["rc_frame", "железобетонный каркас, рамный"], ["rc_flat", "железобетонный безригельный каркас"], ["rc_wall_mono", "монолитные железобетонные стены"], ["rc_wall_panel", "крупнопанельные или объёмно-блочные стены"], ["complex_wall", "стены комплексной конструкции, монолитно-каменные"], ["masonry", "кирпичная (каменная) кладка"], ["wood", "деревянные стены или каркас"]]],
 ];
 
 export async function render(root, state) {
@@ -162,7 +169,10 @@ export function resultView(resp, body) {
 }
 
 function paramValue(p) {
-  const map = { residential: "жилое", public: "общественное", industrial: "производственное" };
+  const map = { residential: "жилое", public: "общественное", industrial: "производственное",
+    steel_braced: "металлический каркас, связевый", steel_frame: "металлический каркас, рамный", rc_braced: "ж/б каркас, связевый",
+    rc_frame: "ж/б каркас, рамный", rc_flat: "ж/б безригельный каркас", rc_wall_mono: "монолитные ж/б стены",
+    rc_wall_panel: "крупнопанельные/объёмно-блочные стены", complex_wall: "стены комплексной конструкции", masonry: "кирпичная кладка", wood: "деревянные стены" };
   const v = map[p.value] || (typeof p.value === "number" ? (p.name === "budget_kzt" ? money(p.value) : num(p.value)) : String(p.value));
   return p.unit && p.name !== "budget_kzt" ? `${v} ${p.unit}` : v;
 }

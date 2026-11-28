@@ -164,7 +164,20 @@ class KnowledgeBase:
                     problems.append(f"норма {nid}: неизвестный параметр «{rule.get('param')}»")
                 if rule.get("op") not in _OPS:
                     problems.append(f"норма {nid}: операция должна быть одной из {sorted(_OPS)}")
-                if not isinstance(rule.get("value"), (int, float)):
+                lin = rule.get("linear")
+                if lin is not None:
+                    if lin.get("var") not in FIELD_NAMES:
+                        problems.append(f"норма {nid}: в linear неизвестный параметр «{lin.get('var')}»")
+                    if not all(isinstance(lin.get(k), (int, float)) for k in ("a", "b")):
+                        problems.append(f"норма {nid}: в linear a и b должны быть числами")
+                elif rule.get("by") is not None:
+                    by = rule["by"]
+                    if by.get("var") not in FIELD_NAMES:
+                        problems.append(f"норма {nid}: в by неизвестный параметр «{by.get('var')}»")
+                    vals = by.get("values")
+                    if not isinstance(vals, dict) or not vals or not all(isinstance(v, (int, float)) for v in vals.values()):
+                        problems.append(f"норма {nid}: в by.values нужны числа по ключам-значениям параметра")
+                elif not isinstance(rule.get("value"), (int, float)):
                     problems.append(f"норма {nid}: value должно быть числом")
                 beyond = rule.get("reject_beyond")
                 if beyond is not None and not isinstance(beyond, (int, float)):
