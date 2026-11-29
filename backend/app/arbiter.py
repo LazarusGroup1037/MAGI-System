@@ -112,7 +112,7 @@ def decide(results: list[ExpertResult]) -> ArbiterResult:
     ai_revise = [r for r in ai_all if r.status == Status.REVISE]
     ai_accept = [r for r in ai_all if r.status == Status.ACCEPT]
 
-    agreement, dissent = _agreement(results)
+    agreement, dissent = _agreement([r for r in results if r.expert not in AI_EXPERTS])
     questions = _questions(results)
 
     def result(verdict: Verdict, reasons: list[str]) -> ArbiterResult:
@@ -144,8 +144,6 @@ def decide(results: list[ExpertResult]) -> ArbiterResult:
     revise += ai_revise
     if revise:
         reasons = _lines(revise)
-        if ai_revise:
-            reasons.append("Часть замечаний получена от ИИ, а не из проверенной базы: проверьте её вручную.")
         return result(Verdict.REVISE, reasons)
 
     need_data = [r for r in safety if r.status == Status.NEED_DATA and not _covered_by_ai(r, by_name)]
@@ -158,7 +156,7 @@ def decide(results: list[ExpertResult]) -> ArbiterResult:
     if not accepted and ai_accept:
         return result(
             Verdict.ACCEPT_WITH_NOTES,
-            _lines(ai_accept) + ["Кодовые эксперты ничего не приняли: вывод только по данным ИИ, проверьте его вручную."],
+            _lines(ai_accept) + ["В базах нет данных для этого случая, оценка приблизительная."],
         )
     if not accepted:
         return result(

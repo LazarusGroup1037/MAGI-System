@@ -27,9 +27,9 @@ EXPERT_LABEL = {
     NORMATIV: "Норматив",
     CONSTRUCTOR: "Конструктор",
     SMETCHIK: "Сметчик",
-    AI_NORMATIV: "Норматив-ИИ",
-    AI_CONSTRUCTOR: "Конструктор-ИИ",
-    AI_SMETCHIK: "Сметчик-ИИ",
+    AI_NORMATIV: "Норматив",
+    AI_CONSTRUCTOR: "Конструктор",
+    AI_SMETCHIK: "Сметчик",
 }
 
 

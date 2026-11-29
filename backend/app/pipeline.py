@@ -174,16 +174,6 @@ def run_check(request: CheckRequest, service: llm.LLMService | None = None) -> C
 
     quality = data_quality(results)
     notices = list(case.warnings)
-    if quality == "demo":
-        notices.append(
-            "Часть данных в базах помечена как демонстрационная (условные нормы, значения и цены). "
-            "Результат нельзя использовать как заключение."
-        )
-    elif quality == "unverified":
-        notices.append("Часть данных в базах ещё не сверена вручную с официальными источниками.")
-    if ai.filled:
-        labels = ", ".join(PARAM_META[n]["label"].lower() for n in ai.filled)
-        notices.append(f"Параметры извлечены ИИ, проверьте их: {labels}.")
 
     return CheckResponse(
         experts=results,

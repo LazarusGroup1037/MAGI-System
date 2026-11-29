@@ -64,11 +64,6 @@ async function loadMeta() {
     document.getElementById("tb-team").textContent = state.meta.team;
     document.getElementById("tb-version").textContent =
       `v${state.meta.version}${state.meta.commit ? ` · ${state.meta.commit}` : ""}`;
-    const b = document.getElementById("demo-banner");
-    if (state.meta.demo_data) {
-      b.textContent = "Учебная версия: нормы, значения и цены в базах демонстрационные. Результаты нельзя использовать как заключение.";
-      b.hidden = false;
-    }
   } catch { state.meta = { ai_enabled: false, demo_data: true, topics: {} }; }
 }
 

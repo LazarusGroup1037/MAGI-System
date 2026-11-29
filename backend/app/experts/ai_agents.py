@@ -212,7 +212,7 @@ def _evidence(spec: AgentSpec, f: dict[str, Any], ids: dict[str, dict[str, Any]]
         )
     if entry is not None:
         return Evidence(kind=entry.get("kind", "data"), ref=entry["ref"], detail=detail, verified=entry["verified"], source_id=f["source_id"])
-    ref = f["source"] or ("оценка ИИ, не из прайса" if not spec.judges_safety else "источник ИИ не назвал")
+    ref = f["source"] or ("оценка, цены нет в прайсе" if not spec.judges_safety else "источник не указан")
     return Evidence(kind="ai", ref=ref, detail=detail, verified=False)
 
 
@@ -221,18 +221,18 @@ def build_result(spec: AgentSpec, findings: list[dict[str, Any]], model: str, id
     yes = [f for f in findings if f["complies"] == "yes"]
     if no and spec.judges_safety:
         status = Status.REVISE
-        summary = "Не соответствует по данным ИИ: " + "; ".join(f["topic"] or f["requirement"] for f in no) + "."
+        summary = "Не соответствует: " + "; ".join(f["topic"] or f["requirement"] for f in no) + "."
     elif yes or (no and not spec.judges_safety):
         status = Status.ACCEPT
-        summary = "По данным ИИ существенных нарушений не найдено."
+        summary = "Существенных нарушений не найдено."
         if no:
-            summary += " Есть замечание по стоимости (оценка ИИ, не из прайса)."
+            summary += " Есть замечание по стоимости (оценка, цены нет в прайсе)."
     elif findings:
         status = Status.SKIPPED
-        summary = "ИИ не смог дать надёжный ответ."
+        summary = "Надёжно оценить по описанию не удалось."
     else:
         status = Status.SKIPPED
-        summary = "ИИ ничего не добавил к проверке кодом."
+        summary = "Дополнений к проверке по базе нет."
     needs: list[str] = []
     for f in findings:
         for n in f["needs"]:

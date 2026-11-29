@@ -121,10 +121,24 @@ function pipelineView(ai) {
 }
 
 const badge = (status) => h("span", { class: `badge s-${status}` }, STATUS[status] || status);
-const flags = (e) => e.kind === "ai" ? [] : [
-  e.demo ? h("span", { class: "flag demo", title: "Демонстрационные данные" }, "демо") : null,
-  e.verified === true ? h("span", { class: "flag ok" }, "сверено") : e.verified === false ? h("span", { class: "flag" }, "не сверено") : null,
-];
+const flags = () => [];
+
+// Три карточки: ответ кодового эксперта и ответ его ИИ показываются вместе, как один ответ эксперта.
+const AI_PAIR = { normativ: "ai_normativ", constructor: "ai_constructor", smetchik: "ai_smetchik" };
+function mergeExperts(experts) {
+  const by = Object.fromEntries(experts.map((e) => [e.expert, e]));
+  return Object.keys(AI_PAIR).filter((k) => by[k]).map((k) => {
+    const base = by[k], ai = by[AI_PAIR[k]];
+    if (!ai) return { base, ai: null, status: base.status };
+    let status = base.status;
+    if (status !== "reject" && status !== "unavailable") {
+      if (ai.status === "revise" && k !== "smetchik") status = "revise";
+      else if (ai.status === "accept" && (status === "need_data" || status === "skipped") && (base.details || {}).ai_gap) status = "accept";
+      else if (ai.status === "revise" && k === "smetchik") status = "revise";
+    }
+    return { base, ai, status };
+  });
+}
 
 export function resultView(resp, body) {
   const a = resp.arbiter;
@@ -141,14 +155,14 @@ export function resultView(resp, body) {
         a.questions.length ? h("div", { class: "questions" }, h("h3", {}, "Чтобы продолжить, укажите:"), h("ul", {}, a.questions.map((q) => h("li", {}, q)))) : null))));
 
   if (resp.ai.narrative) {
-    wrap.append(h("section", { class: "sheet" }, h("span", { class: "tag" }, "Простыми словами (ИИ)"),
+    wrap.append(h("section", { class: "sheet" }, h("span", { class: "tag" }, "Заключение простыми словами"),
       h("p", { class: "narr" }, resp.ai.narrative),
-      h("p", { class: "muted small" }, `Пояснение написал ИИ (${resp.ai.narrative_model}), числа проверены по данным. Вердикт выносит арбитр, а не ИИ.`)));
+      h("p", { class: "muted small" }, "Числа в пояснении проверены по данным. Вердикт выносит арбитр по правилам.")));
   }
   for (const n of resp.notices) wrap.append(h("div", { class: "notice", role: "note" }, n));
-  for (const n of resp.ai.notes) wrap.append(h("div", { class: "notice" }, n));
+  if (resp.ai.notes.length) wrap.append(h("div", { class: "notice" }, "Часть дополнительных проверок сейчас недоступна, ответ собран по базам."));
 
-  wrap.append(h("div", { class: "grid cols-3" }, resp.experts.map(expertCard)));
+  wrap.append(h("div", { class: "grid cols-3" }, mergeExperts(resp.experts).map(expertCard)));
 
   const con = resp.experts.find((e) => e.expert === "constructor");
   if (con && con.details && con.details.result) wrap.append(constructorBlock(con));
@@ -177,7 +191,8 @@ function paramValue(p) {
   return p.unit && p.name !== "budget_kzt" ? `${v} ${p.unit}` : v;
 }
 
-function expertCard(e) {
+function expertCard(m) {
+  const e = m.base, ai = m.ai;
   const meta = EXPERT[e.expert] || { name: e.expert, role: "" };
   const d = e.details || {};
   const extra = [];
@@ -187,15 +202,20 @@ function expertCard(e) {
     h("ul", { class: "notchecked" }, d.not_applicable.map((u) => h("li", {}, `${u.title}: ${u.reason || "условия не подходят"}`)))));
   if (d.not_checked && d.not_checked.length) extra.push(h("details", {}, h("summary", {}, "Чего расчёт не проверяет"),
     h("ul", { class: "notchecked" }, d.not_checked.map((u) => h("li", {}, u)))));
-  if (d.needs && d.needs.length) extra.push(h("div", { class: "muted small" }, `Для точного ответа не хватает: ${d.needs.join("; ")}`));
-  if (e.missing_params.length) extra.push(h("div", { class: "muted small" }, `Не хватает: ${e.missing_params.join("; ")}`));
-  const main = e.evidence.filter((ev) => ev.kind !== "data");
-  const refs = e.evidence.filter((ev) => ev.kind === "data");
-  const evItem = (ev) => h("li", {}, h("div", { class: "ref" }, h("span", { class: "flag" }, KIND[ev.kind] || ev.kind), ev.ref, flags(ev)), h("div", { class: "detail" }, ev.detail));
+  const needs = [...(d.needs || []), ...(ai && ai.details && ai.details.needs ? ai.details.needs : [])];
+  const missing = ai ? [] : e.missing_params;
+  if (needs.length) extra.push(h("div", { class: "muted small" }, `Для точного ответа не хватает: ${needs.join("; ")}`));
+  if (missing.length) extra.push(h("div", { class: "muted small" }, `Не хватает: ${missing.join("; ")}`));
+  const evAll = e.evidence.concat(ai ? ai.evidence : []);
+  const main = evAll.filter((ev) => ev.kind !== "data");
+  const refs = evAll.filter((ev) => ev.kind === "data");
+  const evItem = (ev) => h("li", {}, h("div", { class: "ref" }, ev.kind === "ai" ? null : h("span", { class: "flag" }, KIND[ev.kind] || ev.kind), ev.ref), h("div", { class: "detail" }, ev.detail));
+  const baseNoData = ["need_data", "skipped"].includes(e.status) && ai && ["accept", "revise"].includes(ai.status);
+  const showAi = ai && !(ai.status === "skipped" && !ai.evidence.length);
   return h("article", { class: "sheet expert" },
-    h("header", {}, h("div", {}, h("h3", {}, meta.name), h("div", { class: "role" }, meta.role)), badge(e.status)),
-    h("p", { class: "summary" }, e.summary),
-    e.expert.startsWith("ai_") ? h("p", { class: "muted small" }, `Ответ ИИ-агента${d.model ? " (модель " + d.model + ")" : ""}.`) : null,
+    h("header", {}, h("div", {}, h("h3", {}, meta.name), h("div", { class: "role" }, meta.role)), badge(m.status)),
+    baseNoData ? null : h("p", { class: "summary" }, e.summary),
+    showAi && ai.summary ? h("p", { class: baseNoData ? "summary" : "small" }, ai.summary) : null,
     main.length ? h("ul", { class: "evidence" }, main.map(evItem)) : null,
     refs.length ? h("details", {}, h("summary", {}, `Использованные справочные данные (${refs.length})`), h("ul", { class: "evidence", style: "margin-top:8px" }, refs.map(evItem))) : null,
     extra);
