@@ -40,3 +40,15 @@ pip install -r requirements-dev.txt
 uvicorn backend.app.main:app --reload
 pytest
 ```
+
+
+## Запасные бесплатные провайдеры (Cerebras, OpenRouter)
+
+Если у Mistral нет бесплатного API, Сметчика-ИИ можно перевести на Cerebras (cloud.cerebras.ai, бесплатный ключ):
+
+```
+CEREBRAS_API_KEY=ключ
+MAGI_CHAIN_SMETCHIK=cerebras:название-модели
+```
+
+Название модели смотрите в кабинете Cerebras (раздел Models). Так же работает OpenRouter: `OPENROUTER_API_KEY` и `MAGI_CHAIN_<РОЛЬ>=openrouter:название-модели` (бесплатные модели с суффиксом `:free`). Роли: `NORMATIV`, `CONSTRUCTOR`, `SMETCHIK`, `EXTRACT`, `EXPLAIN`, `ASK`.
