@@ -268,9 +268,16 @@ def run_agent(spec: AgentSpec, service: llm.LLMService, case: Case, results: lis
     )
     if gaps:
         prompt += "\n<пробелы>\n" + "\n".join(f"- {g}" for g in gaps) + "\n</пробелы>"
-    res = service.complete(spec.role, spec.system, prompt, max_tokens=2000, json_mode=True)
-    findings = sanitize(llm.parse_json_object(res.text), set(ids))
-    return build_result(spec, findings, str(res.model), ids)
+    last = ""
+    for attempt in range(2):  # один повтор, если модель ответила не JSON
+        res = service.complete(spec.role, spec.system, prompt, max_tokens=2000, json_mode=True)
+        try:
+            findings = sanitize(llm.parse_json_object(res.text), set(ids))
+        except ValueError:
+            last = " ".join(res.text.split())[:120]
+            continue
+        return build_result(spec, findings, str(res.model), ids)
+    raise ValueError(f"{res.model} ответила не JSON: «{last}»")
 
 
 def run_agents(service: llm.LLMService, case: Case, results: list[ExpertResult]) -> tuple[list[ExpertResult], list[str]]:
@@ -285,8 +292,16 @@ def run_agents(service: llm.LLMService, case: Case, results: list[ExpertResult])
             return run_agent(spec, service, case, results, gaps)
         except llm.LLMUnavailable as exc:
             return f"{spec.title}: ответ ИИ недоступен ({str(exc)[:220]}), работает только проверка кодом."
-        except ValueError:
-            return f"{spec.title}: ИИ ответил не в том формате, работает только проверка кодом."
+        except ValueError as exc:
+            return f"{spec.title}: ИИ ответил не в том формате ({str(exc)[:240]}), работает только проверка кодом."
+
+    for spec in AGENTS if active else ():  # если ИИ выключен целиком, об этом говорит сам конвейер
+        if spec not in active:
+            owner = llm.AGENT_PREFERRED[spec.role]
+            if service.keys(owner):
+                notes.append(f"{spec.title}: не настроена модель ({llm.MODEL_ENV[owner]}).")
+            else:
+                notes.append(f"{spec.title}: не задан ключ {llm.KEY_ENV[owner]}, работает только проверка кодом.")
 
     if active:
         with ThreadPoolExecutor(max_workers=len(active)) as pool:

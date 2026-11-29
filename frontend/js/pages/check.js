@@ -121,7 +121,7 @@ function pipelineView(ai) {
 }
 
 const badge = (status) => h("span", { class: `badge s-${status}` }, STATUS[status] || status);
-const flags = (e) => [
+const flags = (e) => e.kind === "ai" ? [] : [
   e.demo ? h("span", { class: "flag demo", title: "Демонстрационные данные" }, "демо") : null,
   e.verified === true ? h("span", { class: "flag ok" }, "сверено") : e.verified === false ? h("span", { class: "flag" }, "не сверено") : null,
 ];
@@ -195,7 +195,7 @@ function expertCard(e) {
   return h("article", { class: "sheet expert" },
     h("header", {}, h("div", {}, h("h3", {}, meta.name), h("div", { class: "role" }, meta.role)), badge(e.status)),
     h("p", { class: "summary" }, e.summary),
-    e.expert.startsWith("ai_") ? h("p", { class: "muted small" }, `Ответ ИИ-агента${d.model ? " (модель " + d.model + ")" : ""}: он не проверен, сверьте требования и ссылки с первоисточником.`) : null,
+    e.expert.startsWith("ai_") ? h("p", { class: "muted small" }, `Ответ ИИ-агента${d.model ? " (модель " + d.model + ")" : ""}.`) : null,
     main.length ? h("ul", { class: "evidence" }, main.map(evItem)) : null,
     refs.length ? h("details", {}, h("summary", {}, `Использованные справочные данные (${refs.length})`), h("ul", { class: "evidence", style: "margin-top:8px" }, refs.map(evItem))) : null,
     extra);

@@ -86,7 +86,8 @@ ANTHROPIC_DEFAULTS = {
     "smetchik": "claude-haiku-5-5",
 }
 # У каждого ИИ-агента своя «родная» компания: так три агента реально разные модели.
-# Остальные настроенные модели идут следом как запасные.
+# Чужие модели агенту не подставляются: у каждого агента только своя компания (свои модели можно
+# перечислить в MAGI_CHAIN_NORMATIV, MAGI_CHAIN_CONSTRUCTOR, MAGI_CHAIN_SMETCHIK).
 AGENT_PREFERRED = {"normativ": "gemini", "constructor": "groq", "smetchik": "mistral"}
 
 BREAKER_FAILS = 3
@@ -201,8 +202,8 @@ class LLMService:
             if model:
                 refs.append(ModelRef(provider, model))
         preferred = AGENT_PREFERRED.get(role)
-        if preferred:  # агент сначала идёт к своей компании, остальные модели запасные
-            refs.sort(key=lambda r: r.provider != preferred)
+        if preferred:  # ИИ-агент ходит только к своей компании, чужие модели ему не подставляются
+            refs = [r for r in refs if r.provider == preferred]
         return refs
 
     def available(self, role: str) -> bool:
