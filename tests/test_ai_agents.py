@@ -156,3 +156,31 @@ def test_default_chains_prefer_own_provider_per_agent():
     # без ключа Groq конструктор-агент идёт к запасной модели, а не падает
     providers = [r.provider for r in LLMService(env={"GEMINI_API_KEY": "g", "MAGI_MODEL_GEMINI": "gm"}).chain("constructor")]
     assert "groq" not in providers and "gemini" in providers
+
+
+def test_note_explains_why_agent_is_down():
+    service, _ = make({"groq": LLMError("HTTP 429", quota=True)})
+    service._env = {**ENV, "MAGI_CHAIN_CONSTRUCTOR": "groq:llama"}
+    r = pipeline.run_check(CheckRequest(text=COLUMN, use_ai=True), service=service)
+    note = next(n for n in r.ai.notes if "Конструктор-ИИ" in n)
+    assert "HTTP 429" in note and "q" != note  # причина видна, ключ не выводится
+
+
+def test_json_mode_is_requested_from_providers():
+    bodies = []
+
+    def post(url, headers, body, timeout):
+        bodies.append((url, body))
+        if "generativelanguage" in url:
+            return {"candidates": [{"content": {"parts": [{"text": "{}"}]}}]}
+        return {"choices": [{"message": {"content": "{}"}}]}
+
+    svc = LLMService(env=ENV, http_post=post, sleep=lambda s: None)
+    svc.complete("constructor", "s", "p", json_mode=True)
+    svc.complete("normativ", "s", "p", json_mode=True)
+    svc.complete("explain", "s", "p")
+    groq = next(b for u, b in bodies if "groq" in u)
+    gem = [b for u, b in bodies if "generativelanguage" in u]
+    assert groq["response_format"] == {"type": "json_object"}
+    assert gem[0]["generationConfig"]["responseMimeType"] == "application/json"
+    assert "responseMimeType" not in gem[1]["generationConfig"]  # пояснение остаётся обычным текстом

@@ -268,7 +268,7 @@ def run_agent(spec: AgentSpec, service: llm.LLMService, case: Case, results: lis
     )
     if gaps:
         prompt += "\n<пробелы>\n" + "\n".join(f"- {g}" for g in gaps) + "\n</пробелы>"
-    res = service.complete(spec.role, spec.system, prompt, max_tokens=1200)
+    res = service.complete(spec.role, spec.system, prompt, max_tokens=2000, json_mode=True)
     findings = sanitize(llm.parse_json_object(res.text), set(ids))
     return build_result(spec, findings, str(res.model), ids)
 
@@ -283,8 +283,10 @@ def run_agents(service: llm.LLMService, case: Case, results: list[ExpertResult])
     def one(spec: AgentSpec) -> ExpertResult | str:
         try:
             return run_agent(spec, service, case, results, gaps)
-        except (llm.LLMUnavailable, ValueError):
-            return f"{spec.title}: ответ ИИ недоступен, работает только проверка кодом."
+        except llm.LLMUnavailable as exc:
+            return f"{spec.title}: ответ ИИ недоступен ({str(exc)[:220]}), работает только проверка кодом."
+        except ValueError:
+            return f"{spec.title}: ИИ ответил не в том формате, работает только проверка кодом."
 
     if active:
         with ThreadPoolExecutor(max_workers=len(active)) as pool:
