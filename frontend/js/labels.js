@@ -22,5 +22,5 @@ export const VERDICT_NOTE = {
   need_data: "Без этих данных проверить нельзя",
   inconclusive: "Эксперт по безопасности не ответил",
 };
-export const SOURCE = { form: "из формы", text: "из текста", ai: "извлёк ИИ" };
-export const KIND = { norm: "Норма", calculation: "Расчёт", price: "Прайс", ai: "Ответ ИИ", data: "Справочные данные" };
+export const SOURCE = { form: "из формы", text: "из текста", ai: "из текста" };
+export const KIND = { norm: "Норма", calculation: "Расчёт", price: "Прайс", data: "Справочные данные" };

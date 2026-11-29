@@ -96,7 +96,7 @@ ANTHROPIC_DEFAULTS = {
 # У каждого ИИ-агента своя «родная» компания: так три агента реально разные модели.
 # Чужие модели агенту не подставляются: у каждого агента только своя компания (свои модели можно
 # перечислить в MAGI_CHAIN_NORMATIV, MAGI_CHAIN_CONSTRUCTOR, MAGI_CHAIN_SMETCHIK).
-AGENT_PREFERRED = {"normativ": "gemini", "constructor": "groq", "smetchik": "mistral"}
+AGENT_PREFERRED = {"normativ": "gemini", "constructor": "gemini", "smetchik": "gemini"}
 
 BREAKER_FAILS = 3
 BREAKER_WINDOW_SEC = 60.0
