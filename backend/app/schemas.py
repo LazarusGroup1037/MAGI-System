@@ -16,13 +16,20 @@ from .params import Params
 NORMATIV = "normativ"
 CONSTRUCTOR = "constructor"
 SMETCHIK = "smetchik"
-AI_EXPERT = "ai_expert"  # ИИ-помощник: закрывает пробелы в базах, ответ помечен как непроверенный
+# Три отдельных ИИ-агента: у каждого своя база, промпт и модель. Ответ помечен как непроверенный.
+AI_NORMATIV = "ai_normativ"
+AI_CONSTRUCTOR = "ai_constructor"
+AI_SMETCHIK = "ai_smetchik"
+AI_EXPERTS = (AI_NORMATIV, AI_CONSTRUCTOR, AI_SMETCHIK)
+AI_OF = {NORMATIV: AI_NORMATIV, CONSTRUCTOR: AI_CONSTRUCTOR, SMETCHIK: AI_SMETCHIK}  # кодовый эксперт -> его ИИ
 
 EXPERT_LABEL = {
     NORMATIV: "Норматив",
     CONSTRUCTOR: "Конструктор",
     SMETCHIK: "Сметчик",
-    AI_EXPERT: "ИИ-помощник",
+    AI_NORMATIV: "Норматив-ИИ",
+    AI_CONSTRUCTOR: "Конструктор-ИИ",
+    AI_SMETCHIK: "Сметчик-ИИ",
 }
 
 
