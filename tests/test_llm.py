@@ -266,3 +266,16 @@ def test_http_503_and_timeout_are_marked_overloaded():
     finally:
         llm.urllib.request.urlopen = real
     assert exc.value.overloaded and not exc.value.retryable
+
+
+def test_cerebras_chain_works_for_smetchik_agent():
+    seen = []
+
+    def post(url, headers, body, timeout):
+        seen.append(url)
+        return {"choices": [{"message": {"content": "{}"}}]}
+
+    svc = LLMService(env={"CEREBRAS_API_KEY": "k", "MAGI_CHAIN_SMETCHIK": "cerebras:llama-3.3-70b"}, http_post=post, sleep=lambda s: None)
+    assert svc.available("smetchik")
+    svc.complete("smetchik", "sys", "user")
+    assert seen and "api.cerebras.ai" in seen[0]

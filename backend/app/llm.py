@@ -37,13 +37,15 @@ from typing import Any
 
 log = logging.getLogger(__name__)
 
-PROVIDERS = ("anthropic", "openai", "gemini", "groq", "mistral")
+PROVIDERS = ("anthropic", "openai", "gemini", "groq", "mistral", "cerebras", "openrouter")
 PROVIDER_TITLE = {
     "anthropic": "Anthropic (Claude)",
     "openai": "OpenAI",
     "gemini": "Google (Gemini)",
     "groq": "Groq (Llama, Meta)",
     "mistral": "Mistral AI",
+    "cerebras": "Cerebras (Llama)",
+    "openrouter": "OpenRouter",
 }
 KEY_ENV = {
     "anthropic": "ANTHROPIC_API_KEY",
@@ -51,6 +53,8 @@ KEY_ENV = {
     "gemini": "GEMINI_API_KEY",
     "groq": "GROQ_API_KEY",
     "mistral": "MISTRAL_API_KEY",
+    "cerebras": "CEREBRAS_API_KEY",
+    "openrouter": "OPENROUTER_API_KEY",
 }
 MODEL_ENV = {
     "anthropic": "MAGI_MODEL_ANTHROPIC",
@@ -58,6 +62,8 @@ MODEL_ENV = {
     "gemini": "MAGI_MODEL_GEMINI",
     "groq": "MAGI_MODEL_GROQ",
     "mistral": "MAGI_MODEL_MISTRAL",
+    "cerebras": "MAGI_MODEL_CEREBRAS",
+    "openrouter": "MAGI_MODEL_OPENROUTER",
 }
 # модели по умолчанию, если есть ключ, а имя модели не задано
 DEFAULT_MODELS = {"groq": "llama-3.3-70b-versatile", "mistral": "mistral-small-latest"}
@@ -66,6 +72,8 @@ OPENAI_COMPATIBLE_URL = {
     "openai": "https://api.openai.com/v1/chat/completions",
     "groq": "https://api.groq.com/openai/v1/chat/completions",
     "mistral": "https://api.mistral.ai/v1/chat/completions",
+    "cerebras": "https://api.cerebras.ai/v1/chat/completions",
+    "openrouter": "https://openrouter.ai/api/v1/chat/completions",
 }
 
 ROLES = ("extract", "explain", "ask", "normativ", "constructor", "smetchik")
