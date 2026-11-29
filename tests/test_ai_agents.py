@@ -167,6 +167,6 @@ def test_json_mode_is_requested_from_gemini():
 
     svc = LLMService(env=ENV, http_post=post, sleep=lambda s: None)
     svc.complete("normativ", "s", "p", json_mode=True)
-    svc.complete("explain", "s", "p")
+    svc.complete("ask", "s", "p")
     assert bodies[0]["generationConfig"]["responseMimeType"] == "application/json"
     assert "responseMimeType" not in bodies[1]["generationConfig"]  # пояснение остаётся обычным текстом

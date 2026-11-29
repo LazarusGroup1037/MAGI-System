@@ -143,11 +143,11 @@ def test_numbers_grounded():
 def test_explain_rejects_invented_numbers_and_strips_markdown():
     facts = {"deflection_mm": 46.875}
     ok = Fake(anthropic={"content": [{"type": "text", "text": "**Прогиб** 46,9 мм."}]})
-    text, _ = llm.explain(service({"ANTHROPIC_API_KEY": "k"}, ok), facts)
+    text, _ = llm.explain(service({"ANTHROPIC_API_KEY": "k", "MAGI_AI_EXPLAIN": "1"}, ok), facts)
     assert text == "Прогиб 46,9 мм."
     bad = Fake(anthropic={"content": [{"type": "text", "text": "Прогиб 99 мм."}]})
     with pytest.raises(ValueError):
-        llm.explain(service({"ANTHROPIC_API_KEY": "k"}, bad), facts)
+        llm.explain(service({"ANTHROPIC_API_KEY": "k", "MAGI_AI_EXPLAIN": "1"}, bad), facts)
 
 
 def test_same_provider_chain_falls_back_to_next_model():
@@ -279,3 +279,12 @@ def test_cerebras_chain_works_for_smetchik_agent():
     assert svc.available("smetchik")
     svc.complete("smetchik", "sys", "user")
     assert seen and "api.cerebras.ai" in seen[0]
+
+
+def test_extract_and_explain_are_off_by_default_and_agents_use_ask_chain():
+    env = {"GEMINI_API_KEY": "k", "GROQ_API_KEY": "q", "MAGI_CHAIN_ASK": "gemini:a,gemini:b,groq:x"}
+    svc = LLMService(env=env)
+    assert not svc.available("extract") and not svc.available("explain")
+    assert [r.model for r in svc.chain("normativ")] == ["a", "b"]  # запасные модели Gemini, чужих нет
+    assert LLMService(env={**env, "MAGI_AI_EXTRACT": "1"}).available("extract")
+    assert [r["role"] for r in svc.status()["roles"]] == ["ask", "normativ", "constructor", "smetchik"]

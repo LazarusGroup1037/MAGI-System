@@ -77,6 +77,8 @@ OPENAI_COMPATIBLE_URL = {
 }
 
 ROLES = ("extract", "explain", "ask", "normativ", "constructor", "smetchik")
+# извлечение параметров и пояснение вердикта по умолчанию выключены (включаются MAGI_AI_EXTRACT=1 и MAGI_AI_EXPLAIN=1)
+OPTIONAL_ROLES = ("extract", "explain")
 ROLE_TITLE = {
     "extract": "Извлечение параметров из текста",
     "explain": "Пояснение вердикта простым языком",
@@ -197,9 +199,17 @@ class LLMService:
         return keys[0] if keys else ""
 
     def chain(self, role: str) -> list[ModelRef]:
+        if role in OPTIONAL_ROLES and (self._env.get(f"MAGI_AI_{role.upper()}") or "").strip() != "1":
+            return []  # лишний ИИ выключен: не тратит бесплатные лимиты
         spec = (self._env.get(f"MAGI_CHAIN_{role.upper()}") or "").strip()
         if spec:
             return parse_chain(spec)
+        preferred = AGENT_PREFERRED.get(role)
+        ask_spec = (self._env.get("MAGI_CHAIN_ASK") or "").strip()
+        if preferred and ask_spec:  # у агента нет своей цепочки: берёт запасные модели своей компании из цепочки «ask»
+            own = [r for r in parse_chain(ask_spec) if r.provider == preferred]
+            if own:
+                return own
         refs = []
         for provider in PROVIDERS:
             model = (self._env.get(MODEL_ENV[provider]) or "").strip()
@@ -249,6 +259,8 @@ class LLMService:
                     }
                     for ref in self.chain(role)
                 ]
+                if role in OPTIONAL_ROLES and not chain:
+                    continue
                 roles.append({"role": role, "title": ROLE_TITLE[role], "available": self.available(role), "chain": chain})
             providers = [
                 {
