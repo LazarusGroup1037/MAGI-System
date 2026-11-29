@@ -37,18 +37,57 @@ from typing import Any
 
 log = logging.getLogger(__name__)
 
-PROVIDERS = ("anthropic", "openai", "gemini")
-PROVIDER_TITLE = {"anthropic": "Anthropic (Claude)", "openai": "OpenAI", "gemini": "Google (Gemini)"}
-KEY_ENV = {"anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY", "gemini": "GEMINI_API_KEY"}
-MODEL_ENV = {"anthropic": "MAGI_MODEL_ANTHROPIC", "openai": "MAGI_MODEL_OPENAI", "gemini": "MAGI_MODEL_GEMINI"}
+PROVIDERS = ("anthropic", "openai", "gemini", "groq", "mistral")
+PROVIDER_TITLE = {
+    "anthropic": "Anthropic (Claude)",
+    "openai": "OpenAI",
+    "gemini": "Google (Gemini)",
+    "groq": "Groq (Llama, Meta)",
+    "mistral": "Mistral AI",
+}
+KEY_ENV = {
+    "anthropic": "ANTHROPIC_API_KEY",
+    "openai": "OPENAI_API_KEY",
+    "gemini": "GEMINI_API_KEY",
+    "groq": "GROQ_API_KEY",
+    "mistral": "MISTRAL_API_KEY",
+}
+MODEL_ENV = {
+    "anthropic": "MAGI_MODEL_ANTHROPIC",
+    "openai": "MAGI_MODEL_OPENAI",
+    "gemini": "MAGI_MODEL_GEMINI",
+    "groq": "MAGI_MODEL_GROQ",
+    "mistral": "MAGI_MODEL_MISTRAL",
+}
+# модели по умолчанию, если есть ключ, а имя модели не задано
+DEFAULT_MODELS = {"groq": "llama-3.3-70b-versatile", "mistral": "mistral-small-latest"}
+# Groq и Mistral говорят на том же языке, что и OpenAI (chat/completions)
+OPENAI_COMPATIBLE_URL = {
+    "openai": "https://api.openai.com/v1/chat/completions",
+    "groq": "https://api.groq.com/openai/v1/chat/completions",
+    "mistral": "https://api.mistral.ai/v1/chat/completions",
+}
 
-ROLES = ("extract", "explain", "ask")
+ROLES = ("extract", "explain", "ask", "normativ", "constructor", "smetchik")
 ROLE_TITLE = {
     "extract": "Извлечение параметров из текста",
     "explain": "Пояснение вердикта простым языком",
     "ask": "Ответы по нормам (RAG)",
+    "normativ": "ИИ-агент «Норматив» (своя база норм)",
+    "constructor": "ИИ-агент «Конструктор» (свой справочник материалов)",
+    "smetchik": "ИИ-агент «Сметчик» (свои прайсы)",
 }
-ANTHROPIC_DEFAULTS = {"extract": "claude-haiku-5-5", "explain": "claude-sonnet-5-5", "ask": "claude-sonnet-5-5"}
+ANTHROPIC_DEFAULTS = {
+    "extract": "claude-haiku-5-5",
+    "explain": "claude-sonnet-5-5",
+    "ask": "claude-sonnet-5-5",
+    "normativ": "claude-sonnet-5-5",
+    "constructor": "claude-sonnet-5-5",
+    "smetchik": "claude-haiku-5-5",
+}
+# У каждого ИИ-агента своя «родная» компания: так три агента реально разные модели.
+# Остальные настроенные модели идут следом как запасные.
+AGENT_PREFERRED = {"normativ": "gemini", "constructor": "groq", "smetchik": "mistral"}
 
 BREAKER_FAILS = 3
 BREAKER_WINDOW_SEC = 60.0
@@ -157,8 +196,13 @@ class LLMService:
             model = (self._env.get(MODEL_ENV[provider]) or "").strip()
             if not model and provider == "anthropic":
                 model = ANTHROPIC_DEFAULTS[role]
+            if not model and provider in DEFAULT_MODELS and self.keys(provider):
+                model = DEFAULT_MODELS[provider]
             if model:
                 refs.append(ModelRef(provider, model))
+        preferred = AGENT_PREFERRED.get(role)
+        if preferred:  # агент сначала идёт к своей компании, остальные модели запасные
+            refs.sort(key=lambda r: r.provider != preferred)
         return refs
 
     def available(self, role: str) -> bool:
@@ -299,9 +343,9 @@ class LLMService:
                     self._timeout,
                 )
                 text = "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
-            elif ref.provider == "openai":
+            elif ref.provider in OPENAI_COMPATIBLE_URL:
                 data = self._post(
-                    "https://api.openai.com/v1/chat/completions",
+                    OPENAI_COMPATIBLE_URL[ref.provider],
                     {"Authorization": f"Bearer {key}", "content-type": "application/json"},
                     {
                         "model": ref.model,

@@ -17,10 +17,12 @@
    -> ПРИНЯТЬ С ЗАМЕЧАНИЕМ только если у сметчика есть проблема (не «не применимо»).
 7. Иначе -> ПРИНЯТЬ.
 
-ИИ-помощник (необязательный эксперт) закрывает пробелы в базах. Его ответ влияет на
-вердикт, но он не из базы и не проверен: «отклонить» от него не бывает, а «принять»
-по его данным выдаётся только как «принять с замечаниями». Если ИИ дал ответ по
-пробелу, «нужны данные» от эксперта с этим пробелом (флаг details.ai_gap) не блокирует вердикт.
+ИИ-агенты (Норматив-ИИ, Конструктор-ИИ, Сметчик-ИИ, необязательные) работают каждый по своей
+базе и своей моделью. Их ответ влияет на вердикт, но не из проверенной базы: «отклонить»
+от них не бывает; «доработать» они дать могут (кроме Сметчика-ИИ); если базовые эксперты
+ничего не приняли, а ИИ нашёл только «в порядке», вердикт «принять с замечаниями».
+Если ИИ-агент дал ответ по пробелу, «нужны данные» его кодового эксперта (флаг details.ai_gap)
+не блокирует вердикт.
 
 «Согласие экспертов» («2 из 3») считается отдельно и только показывает,
 насколько мнения совпали. На вердикт оно не влияет.
@@ -29,7 +31,8 @@
 from collections import Counter
 
 from .schemas import (
-    AI_EXPERT,
+    AI_EXPERTS,
+    AI_OF,
     CONSTRUCTOR,
     EXPERT_LABEL,
     NORMATIV,
@@ -70,16 +73,21 @@ def _agreement(results: list[ExpertResult]) -> tuple[str, list[str]]:
     return text, dissent
 
 
+def _covered_by_ai(r: ExpertResult, by_name: dict[str, ExpertResult]) -> bool:
+    """Пробел кодового эксперта закрыт ответом его ИИ-агента (ответ «в порядке» или «доработать»)."""
+    ai = by_name.get(AI_OF.get(r.expert, ""))
+    return bool(ai is not None and ai.status in (Status.ACCEPT, Status.REVISE) and r.details.get("ai_gap"))
+
+
 def _questions(results: list[ExpertResult]) -> list[str]:
     """Недостающие параметры от всех экспертов, без повторов, с указанием, кому нужны."""
     order: list[str] = []
     who: dict[str, list[str]] = {}
-    ai = next((r for r in results if r.expert == AI_EXPERT), None)
-    ai_covers = ai is not None and ai.status in (Status.ACCEPT, Status.REVISE)
+    by_name = {r.expert: r for r in results}
     for r in results:
         if r.status in (Status.UNAVAILABLE, Status.SKIPPED):
             continue
-        if ai_covers and r.details.get("ai_gap"):
+        if _covered_by_ai(r, by_name):
             continue
         for param in r.missing_params:
             if param not in who:
@@ -100,8 +108,9 @@ def decide(results: list[ExpertResult]) -> ArbiterResult:
     safety = [by_name[name] for name in SAFETY_EXPERTS if name in by_name]
     missing_safety = [name for name in SAFETY_EXPERTS if name not in by_name]
     cost = [by_name[name] for name in COST_EXPERTS if name in by_name]
-    ai = by_name.get(AI_EXPERT)
-    ai_covers = ai is not None and ai.status in (Status.ACCEPT, Status.REVISE)
+    ai_all = [by_name[name] for name in AI_EXPERTS if name in by_name]
+    ai_revise = [r for r in ai_all if r.status == Status.REVISE]
+    ai_accept = [r for r in ai_all if r.status == Status.ACCEPT]
 
     agreement, dissent = _agreement(results)
     questions = _questions(results)
@@ -132,25 +141,24 @@ def decide(results: list[ExpertResult]) -> ArbiterResult:
         return result(Verdict.INCONCLUSIVE, reasons)
 
     revise = [r for r in safety if r.status == Status.REVISE]
-    if ai is not None and ai.status == Status.REVISE:
-        revise.append(ai)
+    revise += ai_revise
     if revise:
         reasons = _lines(revise)
-        if ai is not None and ai in revise:
-            reasons.append("Часть замечаний получена от ИИ, а не из базы норм: проверьте её вручную.")
+        if ai_revise:
+            reasons.append("Часть замечаний получена от ИИ, а не из проверенной базы: проверьте её вручную.")
         return result(Verdict.REVISE, reasons)
 
-    need_data = [r for r in safety if r.status == Status.NEED_DATA and not (ai_covers and r.details.get("ai_gap"))]
+    need_data = [r for r in safety if r.status == Status.NEED_DATA and not _covered_by_ai(r, by_name)]
     if need_data:
         reasons = _lines(need_data)
         reasons.append("Для проверки не хватает данных.")
         return result(Verdict.NEED_DATA, reasons)
 
     accepted = [r for r in safety if r.status == Status.ACCEPT]
-    if not accepted and ai is not None and ai.status == Status.ACCEPT:
+    if not accepted and ai_accept:
         return result(
             Verdict.ACCEPT_WITH_NOTES,
-            [f"{_label(ai.expert)}: {ai.summary}", "Норм из базы для этого описания нет: вывод только по данным ИИ, проверьте его вручную."],
+            _lines(ai_accept) + ["Кодовые эксперты ничего не приняли: вывод только по данным ИИ, проверьте его вручную."],
         )
     if not accepted:
         return result(
@@ -160,15 +168,10 @@ def decide(results: list[ExpertResult]) -> ArbiterResult:
 
     skipped = [_label(r.expert) for r in safety if r.status == Status.SKIPPED]
     cost_problems = [r for r in cost if r.status not in (Status.ACCEPT, Status.SKIPPED)]
+    cost_problems += [r for r in ai_accept if r.details.get("cost_issue")]
     if cost_problems:
         reasons = _lines(cost_problems)
         reasons.append("Нормы и расчёт в порядке, замечание касается только сметы.")
-        return result(Verdict.ACCEPT_WITH_NOTES, reasons)
-
-    if ai is not None and ai.status == Status.ACCEPT:
-        reasons = _lines(accepted)
-        reasons.append(f"{_label(ai.expert)}: {ai.summary}")
-        reasons.append("Часть вывода получена от ИИ, а не из базы норм: проверьте её вручную.")
         return result(Verdict.ACCEPT_WITH_NOTES, reasons)
 
     reasons = _lines(accepted)

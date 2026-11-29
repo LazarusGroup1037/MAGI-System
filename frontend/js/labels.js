@@ -2,7 +2,9 @@ export const EXPERT = {
   normativ: { name: "Норматив", role: "Сверяет решение с пунктами норм" },
   constructor: { name: "Конструктор", role: "Считает прогиб плиты кодом" },
   smetchik: { name: "Сметчик", role: "Считает стоимость по прайсам" },
-  ai_expert: { name: "ИИ-помощник", role: "Закрывает пробелы, которых нет в базе" },
+  ai_normativ: { name: "Норматив-ИИ", role: "ИИ-агент: сверяет с нормами по своей базе" },
+  ai_constructor: { name: "Конструктор-ИИ", role: "ИИ-агент: инженерный расчёт" },
+  ai_smetchik: { name: "Сметчик-ИИ", role: "ИИ-агент: стоимость по прайсам" },
 };
 export const STATUS = {
   accept: "Принять", revise: "Доработать", reject: "Отклонить",

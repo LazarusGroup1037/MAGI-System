@@ -21,7 +21,7 @@ from typing import Any
 
 from . import llm
 from .arbiter import decide
-from .experts import ai_helper, constructor, normativ, smetchik
+from .experts import ai_agents, constructor, normativ, smetchik
 from .params import PARAM_META, Case, build_case, sanitize_ai
 from .schemas import (
     CONSTRUCTOR,
@@ -153,14 +153,12 @@ def run_check(request: CheckRequest, service: llm.LLMService | None = None) -> C
     ai.filled = [name for name, source in case.sources.items() if source == "ai"]
 
     results = run_experts(case)
-    if request.use_ai and case.text.strip() and svc.available("ask"):
-        gaps = ai_helper.find_gaps(results, case)
-        if gaps:
+    if request.use_ai and case.text.strip():
+        answers, notes = ai_agents.run_agents(svc, case, results)
+        if answers or notes:
             ai.enabled = True
-            try:
-                results.append(ai_helper.check(svc, case, gaps))
-            except (llm.LLMUnavailable, ValueError):
-                ai.notes.append("ИИ-помощник не смог закрыть пробелы в базе: ответ недоступен.")
+        results.extend(answers)
+        ai.notes.extend(notes)
     arbiter = decide(results)
 
     if request.use_ai and svc.available("explain"):
