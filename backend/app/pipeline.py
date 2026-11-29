@@ -156,7 +156,7 @@ def run_check(request: CheckRequest, service: llm.LLMService | None = None) -> C
     if request.use_ai and case.text.strip():
         answers, notes = ai_agents.run_agents(svc, case, results)
         if answers or notes:
-            ai.enabled = True
+            ai.enabled = ai.enabled or bool(answers) or any("недоступен" in n or "формате" in n for n in notes)
         results.extend(answers)
         ai.notes.extend(notes)
     arbiter = decide(results)

@@ -115,10 +115,36 @@ def test_smetchik_ai_cost_problem_is_note_only():
     assert r.arbiter.verdict == Verdict.ACCEPT_WITH_NOTES
 
 
-def test_agent_falls_back_to_other_provider_when_own_is_down():
-    r, _ = run(COLUMN, {"gemini": [finding("yes")], "groq": LLMError("HTTP 429", quota=True), "mistral": [finding("yes")]})
-    ai = next(e for e in r.experts if e.expert == AI_CONSTRUCTOR)
-    assert ai.details["model"].startswith("gemini:")  # Groq недоступен: Конструктор-ИИ ответил запасной моделью
+def test_agent_never_uses_other_providers_when_own_is_down():
+    r, calls = run(COLUMN, {"gemini": [finding("yes")], "groq": LLMError("HTTP 429", quota=True), "mistral": [finding("yes")]})
+    assert AI_CONSTRUCTOR not in {e.expert for e in r.experts}
+    assert any("Конструктор-ИИ" in n and "HTTP 429" in n for n in r.ai.notes)
+    assert not any("«Конструктор»" in s for s in calls["gemini"] + calls["mistral"])  # промпт Конструктора ушёл только в Groq
+
+
+def test_agent_without_own_key_says_which_key_is_missing():
+    service, _ = make({"gemini": [finding("yes")]})
+    service._env = {"GEMINI_API_KEY": "g", "MAGI_MODEL_GEMINI": "gm"}
+    r = pipeline.run_check(CheckRequest(text=COLUMN, use_ai=True), service=service)
+    notes = " ".join(r.ai.notes)
+    assert "GROQ_API_KEY" in notes and "MISTRAL_API_KEY" in notes
+    assert {e.expert for e in r.experts if e.expert.startswith("ai_")} == {AI_NORMATIV}
+
+
+def test_bad_json_is_retried_once_and_shows_the_reply():
+    answers = ["Вот мой ответ без JSON", json.dumps({"findings": [finding("yes")]})]
+    calls = []
+
+    def post(url, headers, body, timeout):
+        calls.append(1)
+        text = answers[min(len(calls) - 1, 1)] if "mistral" in url else "{}"
+        if "generativelanguage" in url:
+            return {"candidates": [{"content": {"parts": [{"text": "{}"}]}}]}
+        return {"choices": [{"message": {"content": text}}]}
+
+    svc = LLMService(env=ENV, http_post=post, sleep=lambda s: None)
+    r = pipeline.run_check(CheckRequest(text=COLUMN, use_ai=True), service=svc)
+    assert AI_SMETCHIK in {e.expert for e in r.experts}
 
 
 def test_agent_is_skipped_with_note_when_no_model_answers():
@@ -150,12 +176,11 @@ def test_base_reject_is_not_overridden_by_ai_accept():
 
 def test_default_chains_prefer_own_provider_per_agent():
     svc = LLMService(env=ENV)
-    assert svc.chain("normativ")[0].provider == "gemini"
-    assert svc.chain("constructor")[0].provider == "groq" and svc.chain("constructor")[0].model == "llama-3.3-70b-versatile"
+    assert [r.provider for r in svc.chain("normativ")] == ["gemini"]
+    assert [r.provider for r in svc.chain("constructor")] == ["groq"] and svc.chain("constructor")[0].provider == "groq" and svc.chain("constructor")[0].model == "llama-3.3-70b-versatile"
     assert svc.chain("smetchik")[0].provider == "mistral"
-    # без ключа Groq конструктор-агент идёт к запасной модели, а не падает
-    providers = [r.provider for r in LLMService(env={"GEMINI_API_KEY": "g", "MAGI_MODEL_GEMINI": "gm"}).chain("constructor")]
-    assert "groq" not in providers and "gemini" in providers
+    # без ключа Groq у Конструктора-ИИ нет модели: чужую (Gemini) ему не подставляем
+    assert LLMService(env={"GEMINI_API_KEY": "g", "MAGI_MODEL_GEMINI": "gm"}).chain("constructor") == []
 
 
 def test_note_explains_why_agent_is_down():
