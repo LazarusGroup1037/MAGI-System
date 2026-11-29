@@ -290,7 +290,7 @@ class LLMService:
         except ValueError:
             return 25.0
 
-    def complete(self, role: str, system: str, prompt: str, max_tokens: int = 700) -> LLMResult:
+    def complete(self, role: str, system: str, prompt: str, max_tokens: int = 700, json_mode: bool = False) -> LLMResult:
         """Идёт по цепочке моделей; у каждой модели перебирает ключи (если их несколько).
 
         На весь вызов отведён общий бюджет времени: если ИИ тормозит, сайт не висит минутами,
@@ -315,7 +315,7 @@ class LLMService:
                         raise LLMUnavailable("; ".join(attempts))
                     self._reserve_call()
                     try:
-                        text = self._call(ref, system, prompt, max_tokens, key)
+                        text = self._call(ref, system, prompt, max_tokens, key, json_mode)
                         return LLMResult(text=text, model=ref, attempts=attempts)
                     except LLMError as exc:
                         attempts.append(f"{label}: {exc}")
@@ -326,7 +326,7 @@ class LLMService:
                         self._sleep(0.4 * (attempt + 1))
         raise LLMUnavailable("; ".join(attempts) or "нет настроенных моделей")
 
-    def _call(self, ref: ModelRef, system: str, prompt: str, max_tokens: int, key: str) -> str:
+    def _call(self, ref: ModelRef, system: str, prompt: str, max_tokens: int, key: str, json_mode: bool = False) -> str:
         if not _MODEL_RE.fullmatch(ref.model):
             raise LLMError("недопустимое имя модели")
         try:
@@ -350,6 +350,7 @@ class LLMService:
                     {
                         "model": ref.model,
                         "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+                        **({"response_format": {"type": "json_object"}} if json_mode else {}),
                     },
                     self._timeout,
                 )
@@ -361,7 +362,10 @@ class LLMService:
                     {
                         "systemInstruction": {"parts": [{"text": system}]},
                         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-                        "generationConfig": {"maxOutputTokens": max_tokens},
+                        "generationConfig": {
+                            "maxOutputTokens": max_tokens,
+                            **({"responseMimeType": "application/json"} if json_mode else {}),
+                        },
                     },
                     self._timeout,
                 )
@@ -428,7 +432,7 @@ def parse_json_object(text: str) -> dict[str, Any]:
 
 
 def extract_params(service: LLMService, text: str) -> tuple[dict[str, Any], LLMResult]:
-    result = service.complete("extract", EXTRACT_SYSTEM, f"<описание>\n{text[:6000]}\n</описание>", max_tokens=400)
+    result = service.complete("extract", EXTRACT_SYSTEM, f"<описание>\n{text[:6000]}\n</описание>", max_tokens=400, json_mode=True)
     return parse_json_object(result.text), result
 
 
