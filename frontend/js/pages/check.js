@@ -50,6 +50,7 @@ export async function render(root, state) {
   const form = h("form", { class: "sheet", novalidate: true },
     h("span", { class: "tag" }, "Исходные данные"),
     h("label", { class: "field", for: "decision" }, "Опишите проектное решение своими словами"),
+    h("p", { class: "muted small", style: "margin:0 0 8px" }, "Пишите как удобно: тип здания, этажность, сейсмичность, размеры лестницы и плиты, бюджет. Можно нажать на пример ниже. Чем больше данных, тем точнее ответ."),
     text,
     h("div", { class: "row", style: "margin-top:10px" }, h("span", { class: "muted small" }, "Примеры:"),
       EXAMPLES.map((ex) => h("button", { type: "button", class: "chip", on: { click: () => { text.value = ex.text; clearFields(); text.focus(); } } }, ex.name))),
