@@ -133,7 +133,7 @@ function mergeExperts(experts) {
     let status = base.status;
     if (status !== "reject" && status !== "unavailable") {
       if (ai.status === "revise" && k !== "smetchik") status = "revise";
-      else if (ai.status === "accept" && (status === "need_data" || status === "skipped") && (base.details || {}).ai_gap) status = "accept";
+      else if (ai.status === "accept" && (status === "need_data" || status === "skipped")) status = "accept";
       else if (ai.status === "revise" && k === "smetchik") status = "revise";
     }
     return { base, ai, status };
