@@ -146,8 +146,7 @@ def run_check(request: CheckRequest, service: llm.LLMService | None = None) -> C
                 ai.notes.extend(warnings)
             except (llm.LLMUnavailable, ValueError):
                 ai.notes.append("ИИ-извлечение недоступно, использован разбор по правилам.")
-        else:
-            ai.notes.append("ИИ выключен: не настроены ключи. Работает разбор по правилам.")
+        # извлечение параметров ИИ выключено по умолчанию: это штатный режим, а не сбой, плашку не показываем
 
     case = build_case(request.text, request.params, ai_values)
     ai.filled = [name for name, source in case.sources.items() if source == "ai"]

@@ -15,6 +15,8 @@ from .knowledge import KnowledgeBase
 from .llm import ASK_SYSTEM, LLMService, LLMUnavailable
 
 TOP_K = 5
+MAX_SHOWN = 3
+RELEVANCE = 0.6  # доля от лучшего балла, ниже которой пункт считается лишним
 NO_ANSWER = "НЕТ ОТВЕТА"
 _CITE = re.compile(r"\[([^\[\]\s]{1,40})\]")
 
@@ -29,12 +31,16 @@ def _view(entry: dict[str, Any]) -> dict[str, Any]:
         "text": entry["text"],
         "verified": bool(entry.get("verified")),
         "demo": bool(entry.get("demo")),
+        "url": entry.get("url", ""),
         "score": entry.get("score"),
     }
 
 
 def ask(service: LLMService, kb: KnowledgeBase, question: str, use_ai: bool = True) -> dict[str, Any]:
     hits = kb.search(question, k=TOP_K)
+    if hits:  # лишние пункты с низкой релевантностью не показываем
+        best = hits[0]["score"] or 0
+        hits = [h for h in hits if (h["score"] or 0) >= RELEVANCE * best][:MAX_SHOWN]
     sources = [_view(h) for h in hits]
     base = {"question": question, "sources": sources, "notes": []}
 

@@ -40,7 +40,8 @@ def test_full_safe_design_is_accepted():
 
 def test_ai_flag_without_keys_degrades_honestly():
     r = check(MOCKUP, use_ai=True)
-    assert r.ai.enabled is False and any("не настроены ключи" in n for n in r.ai.notes)
+    # без ключей это штатный режим: плашки «недоступно» быть не должно (находка тестировщиков КТ 4)
+    assert r.ai.enabled is False and r.ai.notes == []
 
 
 def test_experts_crash_is_retried_then_marked_unavailable():

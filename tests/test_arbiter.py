@@ -85,7 +85,7 @@ def test_skipped_safety_expert_does_not_block_acceptance():
     out = decide(trio(Status.ACCEPT, Status.SKIPPED, Status.SKIPPED))
     assert out.verdict == Verdict.ACCEPT
     assert any("Не применимо" in r for r in out.reasons)
-    assert out.agreement == "1 из 1: принять"
+    assert out.agreement == "ответил один эксперт: принять"
 
 
 def test_everything_skipped_means_nothing_was_checked():

@@ -60,7 +60,7 @@ def _agreement(results: list[ExpertResult]) -> tuple[str, list[str]]:
     """Возвращает текст согласия и список экспертов с особым мнением."""
     available = [r for r in results if r.status not in (Status.UNAVAILABLE, Status.SKIPPED)]
     if not available:
-        return "нет ответов по существу", []
+        return "оценить по описанию не удалось", []
 
     counts = Counter(r.status for r in available)
     top_status, top_count = counts.most_common(1)[0]
@@ -69,6 +69,8 @@ def _agreement(results: list[ExpertResult]) -> tuple[str, list[str]]:
         return "согласия нет, мнения расходятся", []
 
     dissent = [_label(r.expert) for r in available if r.status != top_status]
+    if len(available) == 1:
+        return f"ответил один эксперт: {STATUS_LABEL[top_status].lower()}", []
     text = f"{top_count} из {len(available)}: {STATUS_LABEL[top_status].lower()}"
     return text, dissent
 
