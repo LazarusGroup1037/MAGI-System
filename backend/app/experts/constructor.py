@@ -183,8 +183,10 @@ def check(case: Case) -> ExpertResult:
             kind="calculation",
             ref="f = 5·q·L⁴ / (384·EI)",
             detail=(
-                f"q = {num(calc['q'], 2)} кН/м, L = {num(span)} м, EI = {num(calc['ei'], 0)} кН·м² → "
-                f"f = {num(calc['f_mm'], 2)} мм; предел L/{num(n_limit, 1)} = {num(limit_mm, 2)} мм"
+                f"Нагрузка на полосу 1 м: q = {num(load)} (из описания) + {num(calc['self_weight'], 2)} "
+                f"(собственный вес плиты: {num(rho)} кН/м³ × {num(h_mm / 1000, 3)} м, считается кодом) = {num(calc['q'], 2)} кН/м. "
+                f"Жёсткость: EI = {num(k)} (допущение) × {num(e_mpa, 0)} МПа (по классу бетона) × I = {num(calc['ei'], 0)} кН·м². "
+                f"L = {num(span)} м → f = {num(calc['f_mm'], 2)} мм; предел L/{num(n_limit, 1)} = {num(limit_mm, 2)} мм"
             ),
             verified=None,
             demo=False,
